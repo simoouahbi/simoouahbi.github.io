@@ -2,10 +2,13 @@
 
 This Cloudflare Worker provides GitHub sign-in and the shared follow-request service for the separate GitHub Pages repositories below. Do not deploy it with the repository-root `wrangler.jsonc`; that file belongs to the existing music-sync Worker.
 
-Each site origin is mapped to its repository owner's GitHub account. All registered network owners can sign in on every listed site. Follow requests always target the owner mapped to the request's `Origin`, and only that owner can accept or decline a request.
+Each standalone site origin is mapped to its repository owner's GitHub account. The organization mirrors share `https://0661619230.github.io`; their widgets identify the requested project site with `X-Client-Site`, which is restricted to registered account logins. All registered network owners can sign in on every listed site. Follow requests target the mapped site owner, and only that owner can accept or decline a request.
 
 | Site | Owner | Allowed sign-ins |
 | --- | --- | --- |
+| `https://0661619230.com` | `simoouahbiGHALINOA` | All registered owners |
+| `https://0661619230.github.io` | `simoouahbiGHALINOA` | All registered owners |
+| `https://0661619230.github.io/ECOSYSTEM_<account>.github.io/` | Owner selected from the registered `X-Client-Site` | All registered owners |
 | `https://simoouahbighalinoa.github.io/0661619230.github.io/` | `simoouahbiGHALINOA` | All registered owners |
 | `ADALIGO.github.io` | `ADALIGO` | All registered owners |
 | `adamghaliouahbi.github.io` | `ADAMGHALIOUAHBI` | All registered owners |
@@ -21,7 +24,8 @@ Each site origin is mapped to its repository owner's GitHub account. All registe
 The social API is:
 
 - `GET /api/social/overview` returns the current site's public followers/following lists and, for the signed-in owner, pending requests.
-- `POST /api/social/requests` sends a request to the owner associated with the caller's exact site origin.
+- Organization project pages send `X-Client-Site` so their shared Pages origin can select the correct registered owner.
+- `POST /api/social/requests` sends a request to the owner associated with the caller's site.
 - `POST /api/social/requests/{id}/respond` accepts or declines a request; only the target site owner may respond.
 - `DELETE /api/social/follow` cancels the caller's pending request or removes an accepted follow.
 
