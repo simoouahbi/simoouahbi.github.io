@@ -24,6 +24,7 @@ Each standalone site origin is mapped to its repository owner's GitHub account. 
 The social API is:
 
 - `GET /api/social/overview` returns the current site's public followers/following lists and, for the signed-in owner, pending requests.
+- `GET /api/public/client-badges` returns cached public GitHub profiles, public organization membership, and profile-repository star counts for all client accounts. Ecosystem verification remains `unknown` until its application data source is available.
 - Organization project pages send `X-Client-Site` so their shared Pages origin can select the correct registered owner.
 - `POST /api/social/requests` sends a request to the owner associated with the caller's site.
 - `POST /api/social/requests/{id}/respond` accepts or declines a request; only the target site owner may respond.

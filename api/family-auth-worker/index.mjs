@@ -46,6 +46,21 @@ const ALLOWED_GITHUB_LOGINS_BY_ORIGIN = new Map(
   Array.from(SITE_OWNER_BY_ORIGIN.keys(), (origin) => [origin, SOCIAL_GITHUB_LOGINS]),
 );
 const SAFE_RETURN_PATHS = new Set(['/', PROTECTED_USERS_PATH]);
+const PUBLIC_BADGE_ACCOUNTS = [
+  { githubUsername: 'ADALIGO', githubRepository: 'ADALIGO/ADALIGO.github.io' },
+  { githubUsername: 'ADAMGHALIOUAHBI', githubRepository: 'AdamGhaliouahbi/AdamGhaliouahbi.github.io' },
+  { githubUsername: 'brandysocialsae', githubRepository: 'brandysocialsae/brandysocialsae.github.io' },
+  { githubUsername: 'KhadijaChahmoud', githubRepository: 'KhadijaChahmoud/KhadijaChahmoud.github.io' },
+  { githubUsername: 'KhadijaDaughter', githubRepository: 'KhadijaDaughter/KhadijaDaughter.github.io' },
+  { githubUsername: 'KhadijaSon', githubRepository: 'khadijaSon/KhadijaSon.github.io' },
+  { githubUsername: 'Marociasong', githubRepository: 'Marociasong/Marociasong.github.io' },
+  { githubUsername: 'NoaOuahbi', githubRepository: 'NoaOuahbi/NoaOuahbi.github.io' },
+  { githubUsername: 'simoouahbi', githubRepository: 'simoouahbi/simoouahbi.github.io' },
+  { githubUsername: 'simoouahbiGHALINOA', githubRepository: 'simoouahbiGHALINOA/simoouahbiGHALINOA.github.io' },
+];
+const PUBLIC_BADGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const GITHUB_API_BASE = 'https://api.github.com';
+let publicBadgeCache = null;
 
 function jsonResponse(status, payload, headers = {}) {
   return new Response(JSON.stringify(payload), {
@@ -153,6 +168,194 @@ function addCorsHeaders(response, request) {
     statusText: response.statusText,
     headers,
   });
+}
+
+async function fetchPublicGitHubResponse(url, context) {
+  try {
+    const response = await fetch(url, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'simoouahbi-family-auth-public-badges',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      cf: { cacheTtl: 1800, cacheEverything: true },
+    });
+    return response;
+  } catch (error) {
+    console.warn(`Public badge GitHub request failed (${context}).`, error instanceof Error ? error.message : 'Unknown error.');
+    return null;
+  }
+}
+
+async function getPublicOrganizationMembers() {
+  const members = new Set();
+  let url = `${GITHUB_API_BASE}/orgs/0661619230/members?per_page=100`;
+
+  for (let page = 0; url && page < 100; page += 1) {
+    const response = await fetchPublicGitHubResponse(url, 'organization members');
+    if (!response?.ok) {
+      console.warn(`Public badge organization member lookup unavailable (${response?.status ?? 'network error'}).`);
+      return null;
+    }
+
+    let payload;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      console.warn('Public badge organization member response was invalid.', error instanceof Error ? error.message : 'Unknown error.');
+      return null;
+    }
+    if (!Array.isArray(payload)) {
+      console.warn('Public badge organization member response was not a list.');
+      return null;
+    }
+    for (const member of payload) {
+      if (typeof member?.login === 'string') members.add(member.login.toLowerCase());
+    }
+
+    const nextLink = response.headers.get('Link')?.split(',').find((link) => /rel="next"/.test(link));
+    const match = nextLink?.match(/<([^>]+)>/);
+    if (!match) {
+      url = null;
+      continue;
+    }
+    try {
+      const nextUrl = new URL(match[1]);
+      if (nextUrl.origin !== GITHUB_API_BASE) {
+        console.warn('Public badge organization pagination URL was not on api.github.com.');
+        return null;
+      }
+      url = nextUrl.toString();
+    } catch (error) {
+      console.warn('Public badge organization pagination URL was invalid.', error instanceof Error ? error.message : 'Unknown error.');
+      return null;
+    }
+  }
+
+  if (url) {
+    console.warn('Public badge organization member list exceeded 10,000 accounts.');
+    return null;
+  }
+  return members;
+}
+
+async function getPublicGitHubProfile(username) {
+  const response = await fetchPublicGitHubResponse(
+    `${GITHUB_API_BASE}/users/${encodeURIComponent(username)}`,
+    `profile ${username}`,
+  );
+  if (!response) return { state: 'unknown', avatarUrl: null };
+  if (response.status === 404) return { state: 'not-found', avatarUrl: null };
+  if (!response.ok) {
+    console.warn(`Public badge GitHub profile unavailable for ${username} (${response.status}).`);
+    return { state: 'unknown', avatarUrl: null };
+  }
+
+  let profile;
+  try {
+    profile = await response.json();
+  } catch (error) {
+    console.warn(`Public badge GitHub profile response was invalid for ${username}.`, error instanceof Error ? error.message : 'Unknown error.');
+    return { state: 'unknown', avatarUrl: null };
+  }
+  if (
+    typeof profile?.login !== 'string'
+    || profile.login.toLowerCase() !== username.toLowerCase()
+    || typeof profile.avatar_url !== 'string'
+  ) {
+    console.warn(`Public badge GitHub profile did not match ${username}.`);
+    return { state: 'unknown', avatarUrl: null };
+  }
+  return { state: 'confirmed', avatarUrl: profile.avatar_url };
+}
+
+async function getPublicRepositoryStars(repository) {
+  const response = await fetchPublicGitHubResponse(
+    `${GITHUB_API_BASE}/repos/${repository}`,
+    `repository ${repository}`,
+  );
+  if (!response?.ok) {
+    console.warn(`Public badge repository star count unavailable for ${repository} (${response?.status ?? 'network error'}).`);
+    return { state: 'unknown', count: null };
+  }
+
+  let repositoryData;
+  try {
+    repositoryData = await response.json();
+  } catch (error) {
+    console.warn(`Public badge repository response was invalid for ${repository}.`, error instanceof Error ? error.message : 'Unknown error.');
+    return { state: 'unknown', count: null };
+  }
+  const count = repositoryData?.stargazers_count;
+  if (!Number.isInteger(count) || count < 0) {
+    console.warn(`Public badge repository star count was invalid for ${repository}.`);
+    return { state: 'unknown', count: null };
+  }
+  return { state: count > 0 ? 'starred' : 'not-starred', count };
+}
+
+async function buildPublicBadgeDirectory() {
+  const organizationMembersPromise = getPublicOrganizationMembers();
+  const accounts = await Promise.all(PUBLIC_BADGE_ACCOUNTS.map(async (account) => {
+    const [profile, stars, organizationMembers] = await Promise.all([
+      getPublicGitHubProfile(account.githubUsername),
+      getPublicRepositoryStars(account.githubRepository),
+      organizationMembersPromise,
+    ]);
+    const username = account.githubUsername;
+    return {
+      username,
+      avatarUrl: profile.avatarUrl,
+      profileUrl: `https://github.com/${encodeURIComponent(username)}`,
+      repositoryUrl: `https://github.com/${account.githubRepository}`,
+      badges: {
+        organization: organizationMembers?.has(username.toLowerCase()) ? 'verified' : 'unknown',
+        github: profile.state,
+        ecosystem: 'unknown',
+        stars,
+      },
+    };
+  }));
+  return { generatedAt: new Date().toISOString(), accounts };
+}
+
+async function getPublicBadgeDirectory(request) {
+  const cache = globalThis.caches?.default;
+  const cacheKey = new Request(new URL('/api/public/client-badges', request.url).toString());
+  if (cache) {
+    const cachedResponse = await cache.match(cacheKey);
+    if (cachedResponse) return await cachedResponse.json();
+  }
+  if (publicBadgeCache && publicBadgeCache.expiresAt > Date.now()) {
+    return publicBadgeCache.directory;
+  }
+
+  const directory = await buildPublicBadgeDirectory();
+  publicBadgeCache = {
+    expiresAt: Date.now() + PUBLIC_BADGE_CACHE_TTL_MS,
+    directory,
+  };
+  if (cache) {
+    await cache.put(
+      cacheKey,
+      jsonResponse(200, directory, { 'Cache-Control': 'public, max-age=1800' }),
+    );
+  }
+  return directory;
+}
+
+async function getPublicClientBadges(request) {
+  const origin = request.headers.get('Origin');
+  if (origin && !isAllowedOrigin(origin)) {
+    return jsonResponse(403, { error: 'This badge request is not allowed.' });
+  }
+  try {
+    const directory = await getPublicBadgeDirectory(request);
+    return jsonResponse(200, directory, { 'Cache-Control': 'public, max-age=300, s-maxage=1800' });
+  } catch (error) {
+    console.error('Public client badge response failed.', error instanceof Error ? error.message : 'Unknown error.');
+    return jsonResponse(502, { error: 'Public account badges are temporarily unavailable.' });
+  }
 }
 
 function cookieAttributes(path, maxAge, sameSite) {
@@ -737,6 +940,8 @@ export async function handleRequest(request, env) {
       response = configuration
         ? await logout(request, env)
         : jsonResponse(503, { error: 'GitHub sign-in is not configured on this Worker.' });
+    } else if (request.method === 'GET' && path === '/api/public/client-badges') {
+      response = await getPublicClientBadges(request);
     } else if (request.method === 'GET' && path === '/api/social/overview') {
       response = await getSocialOverview(request, env);
     } else if (request.method === 'POST' && path === '/api/social/requests') {
