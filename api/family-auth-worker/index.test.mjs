@@ -533,3 +533,59 @@ test('health endpoint checks the D1 binding', async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'ok', databaseProvider: 'cloudflare-d1' });
 });
+
+test('public client badge endpoint returns verified public GitHub data and unknown private statuses', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/orgs/0661619230/members') {
+      return Response.json([{ login: 'ADALIGO' }]);
+    }
+    if (url.pathname === '/users/ADALIGO') {
+      return Response.json({ login: 'ADALIGO', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' });
+    }
+    if (url.pathname === '/repos/ADALIGO/ADALIGO.github.io') {
+      return Response.json({ stargazers_count: 7 });
+    }
+    if (url.pathname.startsWith('/users/')) {
+      const username = decodeURIComponent(url.pathname.slice('/users/'.length));
+      return Response.json({ login: username, avatar_url: `https://avatars.githubusercontent.com/${username}` });
+    }
+    if (url.pathname.startsWith('/repos/')) {
+      return Response.json({ stargazers_count: 0 });
+    }
+    return Response.json({ message: 'Not found' }, { status: 404 });
+  };
+
+  try {
+    const response = await handleRequest(
+      new Request('https://auth.example.workers.dev/api/public/client-badges', {
+        headers: { Origin: 'https://adaligo.github.io' },
+      }),
+      makeEnv(),
+    );
+    const payload = await response.json();
+    const adaligo = payload.accounts.find(({ username }) => username === 'ADALIGO');
+
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://adaligo.github.io');
+    assert.equal(adaligo.avatarUrl, 'https://avatars.githubusercontent.com/u/1?v=4');
+    assert.equal(adaligo.badges.organization, 'verified');
+    assert.equal(adaligo.badges.github, 'confirmed');
+    assert.equal(adaligo.badges.ecosystem, 'unknown');
+    assert.deepEqual(adaligo.badges.stars, { state: 'starred', count: 7 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('public client badge endpoint rejects unregistered browser origins', async () => {
+  const response = await handleRequest(
+    new Request('https://auth.example.workers.dev/api/public/client-badges', {
+      headers: { Origin: 'https://unrelated.example' },
+    }),
+    makeEnv(),
+  );
+
+  assert.equal(response.status, 403);
+});
