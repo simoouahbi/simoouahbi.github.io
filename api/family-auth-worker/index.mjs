@@ -6,6 +6,8 @@ const PROTECTED_USERS_PATH = '/protectedUSERS_root_path_secure/';
 const PARENT_ORIGIN = 'https://simoouahbi.github.io';
 const NOA_ORIGIN = 'https://noaouahbi.github.io';
 const ADAM_ORIGIN = 'https://adamghaliouahbi.github.io';
+const ECOSYSTEM_ORIGIN = 'https://0661619230.com';
+const ECOSYSTEM_PAGES_ORIGIN = 'https://0661619230.github.io';
 const PROJECT_SITE_RETURN_URL = 'https://simoouahbighalinoa.github.io/0661619230.github.io/';
 const SITE_OWNER_BY_ORIGIN = new Map([
   ['https://adaligo.github.io', 'ADALIGO'],
@@ -17,10 +19,28 @@ const SITE_OWNER_BY_ORIGIN = new Map([
   ['https://marociasong.github.io', 'Marociasong'],
   [NOA_ORIGIN, 'NoaOuahbi'],
   [PARENT_ORIGIN, 'simoouahbi'],
+  [ECOSYSTEM_ORIGIN, 'simoouahbiGHALINOA'],
+  [ECOSYSTEM_PAGES_ORIGIN, 'simoouahbiGHALINOA'],
   ['https://simoouahbighalinoa.github.io', 'simoouahbiGHALINOA'],
+]);
+const ORGANIZATION_PROJECT_SITE_OWNERS = new Map([
+  ['/ECOSYSTEM_ADALIGO.github.io/', 'ADALIGO'],
+  ['/ECOSYSTEM_ADAMGHALIOUAHBI.github.io/', 'ADAMGHALIOUAHBI'],
+  ['/ECOSYSTEM_brandysocialsae.github.io/', 'brandysocialsae'],
+  ['/ECOSYSTEM_KhadijaChahmoud.github.io/', 'KhadijaChahmoud'],
+  ['/ECOSYSTEM_KhadijaDaughter.github.io/', 'KhadijaDaughter'],
+  ['/ECOSYSTEM_khadijaSon.github.io/', 'KhadijaSon'],
+  ['/ECOSYSTEM_Marociasong.github.io/', 'Marociasong'],
+  ['/ECOSYSTEM_NoaOuahbi.github.io/', 'NoaOuahbi'],
+  ['/ECOSYSTEM_simoouahbi.github.io/', 'simoouahbi'],
+  ['/ECOSYSTEM_simoouahbiGHALINOA.github.io/', 'simoouahbiGHALINOA'],
+  ['/ECOSYSTEM_simoouahbiGHALINOA_0661619230.github.io/', 'simoouahbiGHALINOA'],
 ]);
 const SOCIAL_GITHUB_LOGINS = new Set(
   Array.from(SITE_OWNER_BY_ORIGIN.values(), (login) => login.toLowerCase()),
+);
+const SOCIAL_GITHUB_LOGIN_BY_NAME = new Map(
+  Array.from(SITE_OWNER_BY_ORIGIN.values(), (login) => [login.toLowerCase(), login]),
 );
 const ALLOWED_GITHUB_LOGINS_BY_ORIGIN = new Map(
   Array.from(SITE_OWNER_BY_ORIGIN.keys(), (origin) => [origin, SOCIAL_GITHUB_LOGINS]),
@@ -99,6 +119,28 @@ function isAllowedOrigin(origin) {
   return Boolean(origin && ALLOWED_GITHUB_LOGINS_BY_ORIGIN.has(origin));
 }
 
+function getSiteOwnerForRequest(request) {
+  const origin = request.headers.get('Origin');
+  const requestedSite = request.headers.get('X-Client-Site');
+  if (requestedSite !== null) {
+    if (origin !== ECOSYSTEM_PAGES_ORIGIN) return null;
+    return SOCIAL_GITHUB_LOGIN_BY_NAME.get(requestedSite.trim().toLowerCase()) ?? null;
+  }
+  return SITE_OWNER_BY_ORIGIN.get(origin) ?? null;
+}
+
+function isRegisteredOrganizationProjectPath(pathname) {
+  for (const projectPath of ORGANIZATION_PROJECT_SITE_OWNERS.keys()) {
+    if (
+      pathname === projectPath
+      || pathname === `${projectPath}${PROTECTED_USERS_PATH.slice(1)}`
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function addCorsHeaders(response, request) {
   const origin = request.headers.get('Origin');
   if (!isAllowedOrigin(origin)) return response;
@@ -140,7 +182,14 @@ function safeReturnUrl(value) {
     const url = new URL(value, PARENT_ORIGIN);
     if (
       !ALLOWED_GITHUB_LOGINS_BY_ORIGIN.has(url.origin)
-      || (!SAFE_RETURN_PATHS.has(url.pathname) && url.toString() !== PROJECT_SITE_RETURN_URL)
+      || (
+        !SAFE_RETURN_PATHS.has(url.pathname)
+        && !(
+          url.origin === ECOSYSTEM_PAGES_ORIGIN
+          && isRegisteredOrganizationProjectPath(url.pathname)
+        )
+        && url.toString() !== PROJECT_SITE_RETURN_URL
+      )
       || url.search
       || url.hash
       || url.username
@@ -415,8 +464,7 @@ function publicProfile(user) {
 }
 
 async function getSocialOverview(request, env) {
-  const origin = request.headers.get('Origin');
-  const targetLogin = SITE_OWNER_BY_ORIGIN.get(origin);
+  const targetLogin = getSiteOwnerForRequest(request);
   if (!targetLogin) return jsonResponse(403, { error: 'This site is not registered for social follows.' });
 
   const target = await env.AUTH_DB.prepare(`
@@ -509,8 +557,7 @@ async function getSocialOverview(request, env) {
 }
 
 async function createSocialFollowRequest(request, env) {
-  const origin = request.headers.get('Origin');
-  const targetLogin = SITE_OWNER_BY_ORIGIN.get(origin)?.toLowerCase();
+  const targetLogin = getSiteOwnerForRequest(request)?.toLowerCase();
   if (!targetLogin) return jsonResponse(403, { error: 'This site is not registered for social follows.' });
 
   const { user, expired } = await getSessionUser(request, env);
@@ -554,7 +601,7 @@ async function createSocialFollowRequest(request, env) {
 }
 
 async function removeSocialFollow(request, env) {
-  const targetLogin = SITE_OWNER_BY_ORIGIN.get(request.headers.get('Origin'))?.toLowerCase();
+  const targetLogin = getSiteOwnerForRequest(request)?.toLowerCase();
   if (!targetLogin) return jsonResponse(403, { error: 'This site is not registered for social follows.' });
 
   const { user, expired } = await getSessionUser(request, env);
@@ -578,7 +625,7 @@ async function removeSocialFollow(request, env) {
 }
 
 async function respondToSocialRequest(request, env, requestId) {
-  const targetLogin = SITE_OWNER_BY_ORIGIN.get(request.headers.get('Origin'))?.toLowerCase();
+  const targetLogin = getSiteOwnerForRequest(request)?.toLowerCase();
   if (!targetLogin) return jsonResponse(403, { error: 'This site is not registered for social follows.' });
 
   const { user, expired } = await getSessionUser(request, env);
@@ -653,7 +700,7 @@ function corsPreflight(request) {
     status: 204,
     headers: {
       'Access-Control-Allow-Credentials': 'true',
-      'Access-Control-Allow-Headers': 'Accept, Content-Type',
+      'Access-Control-Allow-Headers': 'Accept, Content-Type, X-Client-Site',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Max-Age': '600',

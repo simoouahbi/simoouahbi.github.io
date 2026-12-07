@@ -318,6 +318,17 @@ test('OAuth can safely return to the registered project Pages URL', async () => 
   assert.equal(insert.values[1], 'https://simoouahbighalinoa.github.io/0661619230.github.io/');
 });
 
+test('OAuth can safely return to a registered organization project Pages URL', async () => {
+  const page = 'https://0661619230.github.io/ECOSYSTEM_ADALIGO.github.io/';
+  const env = makeEnv();
+  await handleRequest(new Request(
+    `https://auth.example.workers.dev/auth/github?return_to=${encodeURIComponent(page)}`,
+  ), env);
+  const insert = env.AUTH_DB.statements.find(({ query }) => query.includes('INSERT INTO oauth_states'));
+
+  assert.equal(insert.values[1], page);
+});
+
 test('CORS allows all registered site clients and rejects unrelated origins', async () => {
   const env = makeEnv();
   for (const origin of [
@@ -331,14 +342,17 @@ test('CORS allows all registered site clients and rejects unrelated origins', as
     'https://brandysocialsae.github.io',
     'https://marociasong.github.io',
     'https://simoouahbighalinoa.github.io',
+    'https://0661619230.com',
+    'https://0661619230.github.io',
   ]) {
     const response = await handleRequest(new Request('https://auth.example.workers.dev/api/auth/me', {
       method: 'OPTIONS',
-      headers: { Origin: origin },
+      headers: { Origin: origin, 'Access-Control-Request-Headers': 'X-Client-Site' },
     }), env);
     assert.equal(response.status, 204);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
     assert.equal(response.headers.get('Access-Control-Allow-Credentials'), 'true');
+    assert.match(response.headers.get('Access-Control-Allow-Headers'), /X-Client-Site/i);
   }
   const rejected = await handleRequest(new Request('https://auth.example.workers.dev/api/auth/me', {
     method: 'OPTIONS',
@@ -346,16 +360,18 @@ test('CORS allows all registered site clients and rejects unrelated origins', as
   }), env);
   assert.equal(rejected.status, 403);
   assert.equal(rejected.headers.get('Access-Control-Allow-Origin'), null);
-  const unownedHost = await handleRequest(new Request('https://auth.example.workers.dev/api/auth/me', {
+  const unregisteredHost = await handleRequest(new Request('https://auth.example.workers.dev/api/auth/me', {
     method: 'OPTIONS',
-    headers: { Origin: 'https://0661619230.github.io' },
+    headers: { Origin: 'https://unregistered.example' },
   }), env);
-  assert.equal(unownedHost.status, 403);
-  assert.equal(unownedHost.headers.get('Access-Control-Allow-Origin'), null);
+  assert.equal(unregisteredHost.status, 403);
+  assert.equal(unregisteredHost.headers.get('Access-Control-Allow-Origin'), null);
 });
 
-test('every Pages origin resolves to its own GitHub repository owner', async () => {
+test('every registered site origin resolves to its GitHub repository owner', async () => {
   const siteOwners = [
+    ['https://0661619230.com', 'simoouahbiGHALINOA'],
+    ['https://0661619230.github.io', 'simoouahbiGHALINOA'],
     ['https://adaligo.github.io', 'ADALIGO'],
     ['https://adamghaliouahbi.github.io', 'ADAMGHALIOUAHBI'],
     ['https://brandysocialsae.github.io', 'brandysocialsae'],
@@ -377,6 +393,42 @@ test('every Pages origin resolves to its own GitHub repository owner', async () 
     assert.equal(response.status, 200, origin);
     assert.equal(payload.target.login, expectedLogin, origin);
   }
+});
+
+test('organization project sites resolve to their own account on the shared Pages origin', async () => {
+  const projectSites = [
+    ['ADALIGO', 'ADALIGO'],
+    ['ADAMGHALIOUAHBI', 'ADAMGHALIOUAHBI'],
+    ['brandysocialsae', 'brandysocialsae'],
+    ['KhadijaChahmoud', 'KhadijaChahmoud'],
+    ['KhadijaDaughter', 'KhadijaDaughter'],
+    ['KhadijaSon', 'khadijaSon'],
+    ['Marociasong', 'Marociasong'],
+    ['NoaOuahbi', 'NoaOuahbi'],
+    ['simoouahbi', 'simoouahbi'],
+    ['simoouahbiGHALINOA', 'simoouahbiGHALINOA'],
+  ];
+
+  for (const [site, expectedLogin] of projectSites) {
+    const response = await handleRequest(new Request('https://auth.example.workers.dev/api/social/overview', {
+      headers: {
+        Origin: 'https://0661619230.github.io',
+        'X-Client-Site': site,
+      },
+    }), makeEnv({ AUTH_DB: new FakeD1() }));
+    const payload = await response.json();
+
+    assert.equal(response.status, 200, site);
+    assert.equal(payload.target.login, expectedLogin, site);
+  }
+
+  const invalidSite = await handleRequest(new Request('https://auth.example.workers.dev/api/social/overview', {
+    headers: {
+      Origin: 'https://0661619230.github.io',
+      'X-Client-Site': 'not-a-registered-account',
+    },
+  }), makeEnv({ AUTH_DB: new FakeD1() }));
+  assert.equal(invalidSite.status, 403);
 });
 
 test('a follow request is tied to the target site origin and deduplicated', async () => {
