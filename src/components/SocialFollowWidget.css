@@ -1,7 +1,8 @@
 .social-follow-widget {
   flex: 1 1 100%;
-  width: min(100%, 42rem);
-  margin: 0.25rem auto 0;
+  width: 100%;
+  max-width: none;
+  margin: 0.25rem 0 0;
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 0.9rem;
