@@ -170,13 +170,14 @@ function addCorsHeaders(response, request) {
   });
 }
 
-async function fetchPublicGitHubResponse(url, context) {
+async function fetchPublicGitHubResponse(url, context, token) {
   try {
     const response = await fetch(url, {
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'simoouahbi-family-auth-public-badges',
         'X-GitHub-Api-Version': '2022-11-28',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       cf: { cacheTtl: 1800, cacheEverything: true },
     });
@@ -187,12 +188,14 @@ async function fetchPublicGitHubResponse(url, context) {
   }
 }
 
-async function getPublicOrganizationMembers() {
+async function getPublicOrganizationMembers(env) {
   const members = new Set();
-  let url = `${GITHUB_API_BASE}/orgs/0661619230/members?per_page=100`;
+  const token = env.GITHUB_ORGANIZATION_MEMBERS_TOKEN?.trim();
+  const filter = token ? '&filter=all' : '';
+  let url = `${GITHUB_API_BASE}/orgs/0661619230/members?per_page=100${filter}`;
 
   for (let page = 0; url && page < 100; page += 1) {
-    const response = await fetchPublicGitHubResponse(url, 'organization members');
+    const response = await fetchPublicGitHubResponse(url, 'organization members', token);
     if (!response?.ok) {
       console.warn(`Public badge organization member lookup unavailable (${response?.status ?? 'network error'}).`);
       return null;
@@ -269,57 +272,74 @@ async function getPublicGitHubProfile(username) {
   return { state: 'confirmed', avatarUrl: profile.avatar_url };
 }
 
-async function getPublicRepositoryStars(repository) {
-  const response = await fetchPublicGitHubResponse(
-    `${GITHUB_API_BASE}/repos/${repository}`,
-    `repository ${repository}`,
-  );
-  if (!response?.ok) {
-    console.warn(`Public badge repository star count unavailable for ${repository} (${response?.status ?? 'network error'}).`);
-    return { state: 'unknown', count: null };
+async function getGitHubStarsProgramState(username) {
+  const url = `https://stars.github.com/profiles/${encodeURIComponent(username)}`;
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        Accept: 'text/html',
+        'User-Agent': 'simoouahbi-family-auth-public-badges',
+      },
+      cf: { cacheTtl: 1800, cacheEverything: true },
+    });
+  } catch (error) {
+    console.warn(
+      `GitHub Stars profile lookup failed for ${username}.`,
+      error instanceof Error ? error.message : 'Unknown error.',
+    );
+    return 'unknown';
   }
 
-  let repositoryData;
-  try {
-    repositoryData = await response.json();
-  } catch (error) {
-    console.warn(`Public badge repository response was invalid for ${repository}.`, error instanceof Error ? error.message : 'Unknown error.');
-    return { state: 'unknown', count: null };
+  if (response.status === 404) return 'not-starred';
+  if (!response.ok) {
+    console.warn(`GitHub Stars profile unavailable for ${username} (${response.status}).`);
+    return 'unknown';
   }
-  const count = repositoryData?.stargazers_count;
-  if (!Number.isInteger(count) || count < 0) {
-    console.warn(`Public badge repository star count was invalid for ${repository}.`);
-    return { state: 'unknown', count: null };
-  }
-  return { state: count > 0 ? 'starred' : 'not-starred', count };
+  return 'starred';
 }
 
-async function buildPublicBadgeDirectory() {
-  const organizationMembersPromise = getPublicOrganizationMembers();
+async function buildPublicBadgeDirectory(env) {
+  const organizationToken = env.GITHUB_ORGANIZATION_MEMBERS_TOKEN?.trim();
+  const ecosystemMembers = new Set(
+    (env.ECO_PUBLIC_MEMBER_GITHUB_LOGINS ?? '')
+      .split(',')
+      .map((username) => username.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const organizationMembersPromise = getPublicOrganizationMembers(env);
   const accounts = await Promise.all(PUBLIC_BADGE_ACCOUNTS.map(async (account) => {
-    const [profile, stars, organizationMembers] = await Promise.all([
+    const [profile, githubStar, organizationMembers] = await Promise.all([
       getPublicGitHubProfile(account.githubUsername),
-      getPublicRepositoryStars(account.githubRepository),
+      getGitHubStarsProgramState(account.githubUsername),
       organizationMembersPromise,
     ]);
     const username = account.githubUsername;
+    const isOrganizationMember = organizationMembers?.has(username.toLowerCase());
     return {
       username,
       avatarUrl: profile.avatarUrl,
       profileUrl: `https://github.com/${encodeURIComponent(username)}`,
       repositoryUrl: `https://github.com/${account.githubRepository}`,
       badges: {
-        organization: organizationMembers?.has(username.toLowerCase()) ? 'verified' : 'unknown',
+        organization: organizationMembers === null
+          ? 'unknown'
+          : isOrganizationMember
+            ? 'verified'
+            : organizationToken
+              ? 'not-member'
+              : 'unknown',
         github: profile.state,
-        ecosystem: 'unknown',
-        stars,
+        ecosystem: ecosystemMembers.has(username.toLowerCase()) ? 'member' : 'unknown',
+        stars: { state: 'unknown', count: null },
+        githubStar,
       },
     };
   }));
   return { generatedAt: new Date().toISOString(), accounts };
 }
 
-async function getPublicBadgeDirectory(request) {
+async function getPublicBadgeDirectory(request, env) {
   const cache = globalThis.caches?.default;
   const cacheKey = new Request(new URL('/api/public/client-badges', request.url).toString());
   if (cache) {
@@ -330,7 +350,7 @@ async function getPublicBadgeDirectory(request) {
     return publicBadgeCache.directory;
   }
 
-  const directory = await buildPublicBadgeDirectory();
+  const directory = await buildPublicBadgeDirectory(env);
   publicBadgeCache = {
     expiresAt: Date.now() + PUBLIC_BADGE_CACHE_TTL_MS,
     directory,
@@ -344,13 +364,13 @@ async function getPublicBadgeDirectory(request) {
   return directory;
 }
 
-async function getPublicClientBadges(request) {
+async function getPublicClientBadges(request, env) {
   const origin = request.headers.get('Origin');
   if (origin && !isAllowedOrigin(origin)) {
     return jsonResponse(403, { error: 'This badge request is not allowed.' });
   }
   try {
-    const directory = await getPublicBadgeDirectory(request);
+    const directory = await getPublicBadgeDirectory(request, env);
     return jsonResponse(200, directory, { 'Cache-Control': 'public, max-age=300, s-maxage=1800' });
   } catch (error) {
     console.error('Public client badge response failed.', error instanceof Error ? error.message : 'Unknown error.');
@@ -941,7 +961,7 @@ export async function handleRequest(request, env) {
         ? await logout(request, env)
         : jsonResponse(503, { error: 'GitHub sign-in is not configured on this Worker.' });
     } else if (request.method === 'GET' && path === '/api/public/client-badges') {
-      response = await getPublicClientBadges(request);
+      response = await getPublicClientBadges(request, env);
     } else if (request.method === 'GET' && path === '/api/social/overview') {
       response = await getSocialOverview(request, env);
     } else if (request.method === 'POST' && path === '/api/social/requests') {

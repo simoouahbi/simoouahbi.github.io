@@ -25,9 +25,11 @@
 .social-follow-badge svg { width: 0.7rem; height: 0.7rem; flex: 0 0 0.7rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .social-follow-badge[data-state="verified"], .social-follow-badge[data-state="confirmed"] { border-color: var(--accent); color: var(--accent); }
 .social-follow-badge[data-state="member"] { border-color: #b7791f; color: #b7791f; }
-.social-follow-badge[data-state="starred"] { border-color: #b7791f; color: #b7791f; }
-.social-follow-badge[data-state="starred"] svg { fill: currentColor; }
+.social-follow-badge[data-state="starred"] { border-color: #f4c95d; color: #ffd76b; background: rgba(244, 201, 93, 0.1); box-shadow: 0 0 0.3rem rgba(244, 201, 93, 0.45); animation: github-star-glow 2s ease-in-out infinite; }
+.social-follow-badge[data-state="starred"] svg { fill: currentColor; filter: drop-shadow(0 0 0.2rem rgba(255, 215, 107, 0.9)); }
 .social-follow-badge[data-state="not-member"], .social-follow-badge[data-state="not-found"], .social-follow-badge[data-state="not-starred"], .social-follow-badge[data-state="unknown"] { color: var(--muted); }
+@keyframes github-star-glow { 0%, 100% { box-shadow: 0 0 0.3rem rgba(244, 201, 93, 0.4); } 50% { box-shadow: 0 0 0.75rem rgba(244, 201, 93, 0.85); } }
+@media (prefers-reduced-motion: reduce) { .social-follow-badge[data-state="starred"] { animation: none; } }
 .social-follow-badge-status, .social-follow-badge-error { margin: 0.35rem 0 0; font-size: 0.72rem; }
 .social-follow-badge-status { color: var(--muted); }
 .social-follow-badge-error { color: #ff9a9a; }

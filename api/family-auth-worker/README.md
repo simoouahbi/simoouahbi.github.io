@@ -24,7 +24,7 @@ Each standalone site origin is mapped to its repository owner's GitHub account. 
 The social API is:
 
 - `GET /api/social/overview` returns the current site's public followers/following lists and, for the signed-in owner, pending requests.
-- `GET /api/public/client-badges` returns cached public GitHub profiles, public organization membership, and profile-repository star counts for all client accounts. Ecosystem verification remains `unknown` until its application data source is available.
+- `GET /api/public/client-badges` returns cached GitHub profiles, organization membership, Ecosystem membership, and GitHub Stars program-directory status for all client accounts.
 - Organization project pages send `X-Client-Site` so their shared Pages origin can select the correct registered owner.
 - `POST /api/social/requests` sends a request to the owner associated with the caller's site.
 - `POST /api/social/requests/{id}/respond` accepts or declines a request; only the target site owner may respond.
@@ -32,6 +32,16 @@ The social API is:
 
 The frontend must send `credentials: 'include'`. Requests only create a one-way follow when accepted; the owner can follow back separately.
 The owner-only in-page inbox refreshes while visible every 30 seconds; this is not a browser push notification.
+
+Private organization membership requires a server-side GitHub token with read-only organization-member access. Add it as a Worker secret, not a `wrangler.jsonc` variable:
+
+```powershell
+wrangler secret put GITHUB_ORGANIZATION_MEMBERS_TOKEN --config .\wrangler.jsonc
+```
+
+For classic personal access tokens, use the `read:org` scope. The token is only used by the Worker to query organization membership; it is never sent to client browsers. Without it, private memberships remain `unknown`.
+
+The `ECO_PUBLIC_MEMBER_GITHUB_LOGINS` Worker variable controls which linked Ecosystem memberships are shown publicly. Add only usernames whose members have agreed to display the badge; it currently lists `simoouahbi`.
 
 ## 1. Sign in to the correct Cloudflare account
 
