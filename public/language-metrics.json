@@ -1,6 +1,6 @@
 {
   "method": "first-party source file bytes",
-  "totalSourceBytes": 409237,
+  "totalSourceBytes": 409292,
   "languages": [
     {
       "name": "Rust",
@@ -61,7 +61,7 @@
       "extension": ".css",
       "starterDirectory": "starters/css",
       "fileCount": 7,
-      "sourceBytes": 97463,
+      "sourceBytes": 97518,
       "actualPercent": 23.8,
       "equalPercent": 12.5
     },
