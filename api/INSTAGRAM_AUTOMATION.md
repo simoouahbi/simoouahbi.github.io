@@ -4,6 +4,17 @@ The GitHub Pages site is static. OAuth, encrypted token storage, caption generat
 
 Publishing uses Meta's official Instagram API with Instagram Login. It supports scheduled single-photo posts from public JPEG URLs; it does not automate the Instagram website or create accounts.
 
+## One provider app for all repository sites
+
+The GitHub Pages repositories are frontends that link to this central dashboard. They do not each need a separate Meta app or separate Instagram app credentials:
+
+- Use **one Meta Business app** for the central `eco-instagram-automation` Worker.
+- Every repository account can authorize its own Instagram Professional account through that same app.
+- The Worker keeps settings and encrypted tokens isolated by Instagram user ID.
+- Keep `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET`, and `INSTAGRAM_ENCRYPTION_KEY` only in the central Worker secrets.
+
+Creating a separate Worker, callback URL, and Meta app for every GitHub repository would duplicate credentials and make account isolation harder. Use one app per provider unless a repository intentionally needs a separate provider deployment.
+
 ## Requirements
 
 - The Instagram account must be a **Professional** account: Business or Creator. A personal account cannot publish through this API until it is converted.
@@ -17,17 +28,20 @@ Review Meta's current [Instagram content publishing documentation](https://devel
 ## 1. Create and configure a Meta app
 
 1. Convert the Instagram account to Business or Creator in Instagram's account settings if it is currently personal.
-2. In [Meta for Developers](https://developers.facebook.com/apps/), create an app and add the Instagram API with Instagram Login.
-3. Configure the Instagram OAuth redirect URI to exactly:
+2. Sign in to the Meta developer account that will own the app.
+3. Open [Meta for Developers](https://developers.facebook.com/apps/) and select **Create App**.
+4. Choose **Other** for the use case and **Business** for the app type, then enter an app name and contact email.
+5. In the app dashboard, add the **Instagram** product and select **API setup with Instagram login**.
+6. Configure the Instagram OAuth redirect URI to exactly:
 
    ```text
    https://eco-instagram-automation.simoouahbi-483.workers.dev/oauth/callback
    ```
 
-4. Request only `instagram_business_basic` and `instagram_business_content_publish` for this publisher.
-5. Add the Instagram accounts that need access as app testers/developers while the Meta app is in Development mode. Complete Meta's review and access steps before connecting other accounts.
+7. Request only `instagram_business_basic` and `instagram_business_content_publish` for this publisher.
+8. Add the Instagram accounts that need access as app testers/developers while the Meta app is in Development mode. Complete Meta's review and access steps before connecting other accounts.
 
-Use the **Instagram App ID** and **Instagram App Secret** from Meta's Instagram Login configuration. They are not Instagram passwords, and the app ID is not the Instagram user ID.
+Open **App settings > Basic** in the Meta app dashboard and copy the **App ID** and **App Secret**. If the Instagram Login configuration displays separate **Instagram App ID** and **Instagram App Secret** labels, copy those values instead. These are app credentials, not Instagram passwords or Instagram user IDs. Copy them only into the Worker secrets below.
 
 ## 2. Deploy the independent Worker
 
