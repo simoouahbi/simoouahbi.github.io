@@ -75,16 +75,9 @@ type Overview = {
 
 type BadgesByUsername = ReturnType<typeof useClientAccountBadges>['badgesByUsername'];
 
-function getAccountRepositoryUrl(
-  username: string,
-  profileUrl: string,
-  badgesByUsername: BadgesByUsername,
-): string {
-  const accountRepositoryUrl = badgesByUsername.get(username.toLowerCase())?.repositoryUrl;
-  if (accountRepositoryUrl) return accountRepositoryUrl;
-
+function getAccountWebsiteUrl(username: string, profileUrl: string): string {
   const site = NETWORK_SITES.find((candidate) => candidate.login.toLowerCase() === username.toLowerCase());
-  return site?.repositoryUrl ?? profileUrl;
+  return site?.url ?? profileUrl;
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -119,7 +112,7 @@ function PersonList({
           {people.map((person) => (
             <li key={person.username}>
               <div className="social-follow-person">
-                <a href={getAccountRepositoryUrl(person.username, person.profileUrl, badgesByUsername)} target="_blank" rel="noreferrer">
+                <a href={getAccountWebsiteUrl(person.username, person.profileUrl)} target="_blank" rel="noreferrer">
                   <img
                     src={getAccountAvatarUrl(
                       badgesByUsername.get(person.username.toLowerCase()),
@@ -264,10 +257,9 @@ function SocialFollowWidgetContent() {
           />
           <div>
             <a
-              href={getAccountRepositoryUrl(
+              href={getAccountWebsiteUrl(
                 overview.target.login,
                 `https://github.com/${encodeURIComponent(overview.target.login)}`,
-                badgesByUsername,
               )}
               target="_blank"
               rel="noreferrer"
@@ -357,10 +349,9 @@ function SocialFollowWidgetContent() {
                     <li key={request.id} className="social-follow-request">
                       <div className="social-follow-request-person">
                         <a
-                          href={getAccountRepositoryUrl(
+                          href={getAccountWebsiteUrl(
                             request.requester.username,
                             request.requester.profileUrl,
-                            badgesByUsername,
                           )}
                           target="_blank"
                           rel="noreferrer"
