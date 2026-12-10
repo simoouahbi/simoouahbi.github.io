@@ -15,16 +15,16 @@ export const FAMILY_AUTH_API_BASE_URL = (
 const API_BASE = FAMILY_AUTH_API_BASE_URL;
 const REQUEST_REFRESH_INTERVAL_MS = 30_000;
 const NETWORK_SITES = [
-  { login: 'ADALIGO', label: 'ADALIGO', url: 'https://adaligo.github.io/' },
-  { login: 'ADAMGHALIOUAHBI', label: 'Adam Ghaliouahbi', url: 'https://adamghaliouahbi.github.io/' },
-  { login: 'brandysocialsae', label: 'Brandy Socials', url: 'https://brandysocialsae.github.io/' },
-  { login: 'KhadijaChahmoud', label: 'Khadija Chahmoud', url: 'https://khadijachahmoud.github.io/' },
-  { login: 'KhadijaDaughter', label: 'Khadija Daughter', url: 'https://khadijadaughter.github.io/' },
-  { login: 'khadijaSon', label: 'Khadija Son', url: 'https://khadijason.github.io/' },
-  { login: 'Marociasong', label: 'Marocia Song', url: 'https://marociasong.github.io/' },
-  { login: 'NoaOuahbi', label: 'Noa Ouahbi', url: 'https://noaouahbi.github.io/' },
-  { login: 'simoouahbi', label: 'Simoouahbi', url: 'https://simoouahbi.github.io/' },
-  { login: 'simoouahbiGHALINOA', label: 'Simoouahbi GHALINOA', url: 'https://simoouahbighalinoa.github.io/' },
+  { login: 'ADALIGO', label: 'ADALIGO', url: 'https://adaligo.github.io/', repositoryUrl: 'https://github.com/ADALIGO/ADALIGO.github.io' },
+  { login: 'ADAMGHALIOUAHBI', label: 'Adam Ghaliouahbi', url: 'https://adamghaliouahbi.github.io/', repositoryUrl: 'https://github.com/ADAMGHALIOUAHBI/AdamGhaliOuahbi.github.io' },
+  { login: 'brandysocialsae', label: 'Brandy Socials', url: 'https://brandysocialsae.github.io/', repositoryUrl: 'https://github.com/brandysocialsae/brandysocialsae.github.io' },
+  { login: 'KhadijaChahmoud', label: 'Khadija Chahmoud', url: 'https://khadijachahmoud.github.io/', repositoryUrl: 'https://github.com/KhadijaChahmoud/KhadijaChahmoud.github.io' },
+  { login: 'KhadijaDaughter', label: 'Khadija Daughter', url: 'https://khadijadaughter.github.io/', repositoryUrl: 'https://github.com/KhadijaDaughter/KhadijaDaughter.github.io' },
+  { login: 'khadijaSon', label: 'Khadija Son', url: 'https://khadijason.github.io/', repositoryUrl: 'https://github.com/khadijaSon/KhadijaSon.github.io' },
+  { login: 'Marociasong', label: 'Marocia Song', url: 'https://marociasong.github.io/', repositoryUrl: 'https://github.com/Marociasong/Marociasong.github.io' },
+  { login: 'NoaOuahbi', label: 'Noa Ouahbi', url: 'https://noaouahbi.github.io/', repositoryUrl: 'https://github.com/NoaOuahbi/NoaOuahbi.github.io' },
+  { login: 'simoouahbi', label: 'Simoouahbi', url: 'https://simoouahbi.github.io/', repositoryUrl: 'https://github.com/simoouahbi/simoouahbi.github.io' },
+  { login: 'simoouahbiGHALINOA', label: 'Simoouahbi GHALINOA', url: 'https://simoouahbighalinoa.github.io/', repositoryUrl: 'https://github.com/simoouahbiGHALINOA/simoouahbiGHALINOA.github.io' },
 ];
 const ORGANIZATION_PROJECT_OWNER_BY_REPO: Record<string, string> = {
   'ecosystem_adaligo.github.io': 'ADALIGO',
@@ -73,6 +73,20 @@ type Overview = {
   incomingRequests: IncomingRequest[];
 };
 
+type BadgesByUsername = ReturnType<typeof useClientAccountBadges>['badgesByUsername'];
+
+function getAccountRepositoryUrl(
+  username: string,
+  profileUrl: string,
+  badgesByUsername: BadgesByUsername,
+): string {
+  const accountRepositoryUrl = badgesByUsername.get(username.toLowerCase())?.repositoryUrl;
+  if (accountRepositoryUrl) return accountRepositoryUrl;
+
+  const site = NETWORK_SITES.find((candidate) => candidate.login.toLowerCase() === username.toLowerCase());
+  return site?.repositoryUrl ?? profileUrl;
+}
+
 async function responseError(response: Response): Promise<Error> {
   let detail = '';
   try {
@@ -92,7 +106,7 @@ function PersonList({
 }: {
   title: string;
   people: Person[];
-  badgesByUsername: ReturnType<typeof useClientAccountBadges>['badgesByUsername'];
+  badgesByUsername: BadgesByUsername;
   badgeLoading: boolean;
 }) {
   return (
@@ -105,7 +119,7 @@ function PersonList({
           {people.map((person) => (
             <li key={person.username}>
               <div className="social-follow-person">
-                <a href={person.profileUrl} target="_blank" rel="noreferrer">
+                <a href={getAccountRepositoryUrl(person.username, person.profileUrl, badgesByUsername)} target="_blank" rel="noreferrer">
                   <img
                     src={getAccountAvatarUrl(
                       badgesByUsername.get(person.username.toLowerCase()),
@@ -249,7 +263,15 @@ function SocialFollowWidgetContent() {
             loading="lazy"
           />
           <div>
-            <a href={`https://github.com/${encodeURIComponent(overview.target.login)}`} target="_blank" rel="noreferrer">
+            <a
+              href={getAccountRepositoryUrl(
+                overview.target.login,
+                `https://github.com/${encodeURIComponent(overview.target.login)}`,
+                badgesByUsername,
+              )}
+              target="_blank"
+              rel="noreferrer"
+            >
               {overview.target.displayName || overview.target.login}
             </a>
             <AccountBadges
@@ -334,7 +356,15 @@ function SocialFollowWidgetContent() {
                   {overview.incomingRequests.map((request) => (
                     <li key={request.id} className="social-follow-request">
                       <div className="social-follow-request-person">
-                        <a href={request.requester.profileUrl} target="_blank" rel="noreferrer">
+                        <a
+                          href={getAccountRepositoryUrl(
+                            request.requester.username,
+                            request.requester.profileUrl,
+                            badgesByUsername,
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
                           <img
                             src={getAccountAvatarUrl(
                               badgesByUsername.get(request.requester.username.toLowerCase()),
