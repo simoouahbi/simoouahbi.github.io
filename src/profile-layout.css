@@ -115,3 +115,8 @@
     transform: none;
   }
 }
+
+.page-main > .hero-section .hero-avatar {
+  width: clamp(6rem, 12vw, 10rem);
+  height: clamp(6rem, 12vw, 10rem);
+}
