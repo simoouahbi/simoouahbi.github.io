@@ -117,6 +117,9 @@
 }
 
 .page-main > .hero-section .hero-avatar {
-  width: clamp(6rem, 12vw, 10rem);
-  height: clamp(6rem, 12vw, 10rem);
+  width: clamp(12rem, 22vw, 18rem);
+  height: auto;
+  max-width: 42vw;
+  max-height: min(42vh, 18rem);
+  object-fit: contain;
 }
