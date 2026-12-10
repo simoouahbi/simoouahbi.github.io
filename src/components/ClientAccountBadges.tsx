@@ -7,7 +7,7 @@ const BADGES_API_BASE_URL = (
 const BADGES_API_URL = `${BADGES_API_BASE_URL}/api/public/client-badges`;
 
 type GitHubProfileState = 'confirmed' | 'not-found' | 'unknown';
-type OrganizationState = 'verified' | 'unknown';
+type OrganizationState = 'verified' | 'not-member' | 'unknown';
 type EcosystemState = 'verified' | 'member' | 'not-member' | 'unknown';
 type StarState = 'starred' | 'not-starred' | 'unknown';
 type BadgeKind = 'organization' | 'github' | 'ecosystem' | 'stars';
@@ -22,6 +22,7 @@ export type ClientBadgeAccount = {
     github: GitHubProfileState;
     ecosystem: EcosystemState;
     stars: { state: StarState; count: number | null };
+    githubStar?: StarState;
   };
 };
 
@@ -57,11 +58,13 @@ function isBadgeDirectory(value: unknown): value is BadgeDirectory {
     }
 
     return (
-      ['verified', 'unknown'].includes(String(account.badges.organization)) &&
+      ['verified', 'not-member', 'unknown'].includes(String(account.badges.organization)) &&
       ['confirmed', 'not-found', 'unknown'].includes(String(account.badges.github)) &&
       ['verified', 'member', 'not-member', 'unknown'].includes(String(account.badges.ecosystem)) &&
       ['starred', 'not-starred', 'unknown'].includes(String(account.badges.stars.state)) &&
-      (typeof account.badges.stars.count === 'number' || account.badges.stars.count === null)
+      (typeof account.badges.stars.count === 'number' || account.badges.stars.count === null) &&
+      (account.badges.githubStar === undefined ||
+        ['starred', 'not-starred', 'unknown'].includes(String(account.badges.githubStar)))
     );
   });
 }
@@ -147,8 +150,10 @@ function getBadgeTitle(account: ClientBadgeAccount | undefined, kind: BadgeKind,
   if (loading && !account) return 'Checking account status.';
   if (kind === 'organization') {
     return account?.badges.organization === 'verified'
-      ? 'Public membership in the 0661619230 organization is confirmed.'
-      : 'Public membership could not be confirmed; private membership is not counted as a failure.';
+      ? 'Membership in the 0661619230 organization is confirmed.'
+      : account?.badges.organization === 'not-member'
+        ? 'This account is not a member of the 0661619230 organization.'
+        : 'Organization membership is currently unverified.';
   }
   if (kind === 'github') {
     if (account?.badges.github === 'confirmed') return 'Public GitHub account confirmed.';
@@ -157,19 +162,18 @@ function getBadgeTitle(account: ClientBadgeAccount | undefined, kind: BadgeKind,
   }
   if (kind === 'ecosystem') {
     if (account?.badges.ecosystem === 'verified') return 'Public Ecosystem profile is verified.';
-    if (account?.badges.ecosystem === 'member') return 'Public Ecosystem profile exists but is not verified.';
+    if (account?.badges.ecosystem === 'member') return 'An Ecosystem account exists; its profile is private or not verified.';
     if (account?.badges.ecosystem === 'not-member') return 'No active Ecosystem profile is linked to this account.';
-    return 'Ecosystem profile is private or its status is currently unavailable.';
+    return 'Ecosystem account status is currently unavailable.';
   }
-  if (account?.badges.stars.count !== null && account?.badges.stars.count !== undefined) {
-    return `${account.badges.stars.count} public GitHub stars for this account's profile repository.`;
-  }
-  return 'GitHub repository star count is currently unavailable.';
+  if (account?.badges.githubStar === 'starred') return 'Listed in the official GitHub Stars directory.';
+  if (account?.badges.githubStar === 'not-starred') return 'Not listed in the official GitHub Stars directory.';
+  return 'GitHub Stars directory status is currently unavailable.';
 }
 
 function getBadgeState(account: ClientBadgeAccount | undefined, kind: BadgeKind) {
   if (!account) return 'unknown';
-  return kind === 'stars' ? account.badges.stars.state : account.badges[kind];
+  return kind === 'stars' ? account.badges.githubStar ?? 'unknown' : account.badges[kind];
 }
 
 export function AccountBadges({
@@ -185,12 +189,7 @@ export function AccountBadges({
     { kind: 'organization', label: 'Org' },
     { kind: 'github', label: 'GitHub' },
     { kind: 'ecosystem', label: 'ECO' },
-    {
-      kind: 'stars',
-      label: account?.badges.stars.count === null
-        ? 'Stars'
-        : `Stars ${account?.badges.stars.count ?? ''}`,
-    },
+    { kind: 'stars', label: 'GitHub Star' },
   ];
 
   return (
@@ -200,7 +199,9 @@ export function AccountBadges({
         const href = kind === 'github'
           ? account?.profileUrl ?? `https://github.com/${encodeURIComponent(username)}`
           : kind === 'stars'
-            ? account?.repositoryUrl
+            ? account?.badges.githubStar === 'starred'
+              ? `https://stars.github.com/profiles/${encodeURIComponent(username)}`
+              : 'https://stars.github.com/profiles'
             : undefined;
         const content = (
           <>

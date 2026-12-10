@@ -534,25 +534,26 @@ test('health endpoint checks the D1 binding', async () => {
   assert.deepEqual(await response.json(), { status: 'ok', databaseProvider: 'cloudflare-d1' });
 });
 
-test('public client badge endpoint returns verified public GitHub data and unknown private statuses', async () => {
+test('public client badge endpoint verifies organization, Ecosystem, and GitHub Stars membership', async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => {
+  let organizationAuthorization = null;
+  globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
     if (url.pathname === '/orgs/0661619230/members') {
-      return Response.json([{ login: 'ADALIGO' }]);
+      organizationAuthorization = new Headers(init?.headers).get('Authorization');
+      return Response.json([{ login: 'ADALIGO' }, { login: 'simoouahbi' }]);
     }
     if (url.pathname === '/users/ADALIGO') {
       return Response.json({ login: 'ADALIGO', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' });
-    }
-    if (url.pathname === '/repos/ADALIGO/ADALIGO.github.io') {
-      return Response.json({ stargazers_count: 7 });
     }
     if (url.pathname.startsWith('/users/')) {
       const username = decodeURIComponent(url.pathname.slice('/users/'.length));
       return Response.json({ login: username, avatar_url: `https://avatars.githubusercontent.com/${username}` });
     }
-    if (url.pathname.startsWith('/repos/')) {
-      return Response.json({ stargazers_count: 0 });
+    if (url.hostname === 'stars.github.com') {
+      return url.pathname.toLowerCase() === '/profiles/adaligo'
+        ? new Response('<html>GitHub Star profile</html>', { status: 200 })
+        : new Response('Not found', { status: 404 });
     }
     return Response.json({ message: 'Not found' }, { status: 404 });
   };
@@ -562,10 +563,15 @@ test('public client badge endpoint returns verified public GitHub data and unkno
       new Request('https://auth.example.workers.dev/api/public/client-badges', {
         headers: { Origin: 'https://adaligo.github.io' },
       }),
-      makeEnv(),
+      makeEnv({
+        GITHUB_ORGANIZATION_MEMBERS_TOKEN: 'test-read-org-token',
+        ECO_PUBLIC_MEMBER_GITHUB_LOGINS: 'simoouahbi',
+      }),
     );
     const payload = await response.json();
     const adaligo = payload.accounts.find(({ username }) => username === 'ADALIGO');
+    const noa = payload.accounts.find(({ username }) => username === 'NoaOuahbi');
+    const simoouahbi = payload.accounts.find(({ username }) => username === 'simoouahbi');
 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://adaligo.github.io');
@@ -573,7 +579,13 @@ test('public client badge endpoint returns verified public GitHub data and unkno
     assert.equal(adaligo.badges.organization, 'verified');
     assert.equal(adaligo.badges.github, 'confirmed');
     assert.equal(adaligo.badges.ecosystem, 'unknown');
-    assert.deepEqual(adaligo.badges.stars, { state: 'starred', count: 7 });
+    assert.deepEqual(adaligo.badges.stars, { state: 'unknown', count: null });
+    assert.equal(adaligo.badges.githubStar, 'starred');
+    assert.equal(noa.badges.organization, 'not-member');
+    assert.equal(simoouahbi.badges.organization, 'verified');
+    assert.equal(simoouahbi.badges.ecosystem, 'member');
+    assert.equal(simoouahbi.badges.githubStar, 'not-starred');
+    assert.equal(organizationAuthorization, 'Bearer test-read-org-token');
   } finally {
     globalThis.fetch = originalFetch;
   }
