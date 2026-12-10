@@ -17,9 +17,12 @@
 .social-follow-heading .social-follow-identity { font-size: 0.75rem; }
 .social-follow-owner { display: flex; align-items: center; gap: 0.65rem; margin-top: 0.8rem; }
 .social-follow-owner > img { flex: 0 0 2.5rem; width: 2.5rem; height: 2.5rem; border-radius: 50%; object-fit: cover; background: var(--bg-raised); }
-.social-follow-owner > div { min-width: 0; }
-.social-follow-owner > div > a { color: var(--text); font-size: 0.85rem; font-weight: 700; text-decoration: none; }
+.social-follow-owner > div { display: flex; min-width: 0; align-items: center; gap: 0.35rem; }
+.social-follow-owner > div > a { min-width: 0; flex: 0 1 auto; overflow: hidden; color: var(--text); font-size: 0.85rem; font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .social-follow-owner > div > a:hover { text-decoration: underline; }
+.social-follow-owner .social-follow-badges { max-width: 62%; flex: 0 1 auto; flex-wrap: nowrap; margin: 0; overflow-x: auto; scrollbar-width: none; }
+.social-follow-owner .social-follow-badges::-webkit-scrollbar, .social-follow-person .social-follow-badges::-webkit-scrollbar { display: none; }
+.social-follow-owner .social-follow-badge, .social-follow-person .social-follow-badge { padding: 0.1rem 0.25rem; font-size: 0.56rem; }
 .social-follow-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin-top: 0.25rem; }
 .social-follow-badge { display: inline-flex; min-height: 1.15rem; align-items: center; gap: 0.2rem; padding: 0.12rem 0.35rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 0.62rem; font-weight: 650; line-height: 1; text-decoration: none; white-space: nowrap; }
 .social-follow-badge svg { width: 0.7rem; height: 0.7rem; flex: 0 0 0.7rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
@@ -50,13 +53,15 @@
 .social-follow-list { min-width: 0; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 .social-follow-list h4 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.55rem; font-size: 0.83rem; }
 .social-follow-list h4 span { color: var(--muted); font-size: 0.75rem; font-weight: 500; }
-.social-follow-list ul { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.social-follow-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.social-follow-list li { min-width: 0; }
 .social-follow-list li a { display: flex; min-width: 0; align-items: center; gap: 0.5rem; color: var(--text); font-size: 0.8rem; text-decoration: none; }
 .social-follow-list li a:hover span { text-decoration: underline; }
 .social-follow-list li img { flex: 0 0 1.8rem; width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; background: var(--bg-raised); }
 .social-follow-list li a span { min-width: 0; flex: 1; overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.social-follow-person { display: grid; gap: 0.15rem; }
-.social-follow-person .social-follow-badges { margin-left: 2.3rem; }
+.social-follow-person { display: flex; width: 100%; min-width: 0; align-items: center; gap: 0.35rem; }
+.social-follow-person > a { min-width: 0; flex: 1 1 0; overflow: hidden; }
+.social-follow-person .social-follow-badges { max-width: 62%; flex: 0 1 auto; flex-wrap: nowrap; margin: 0; overflow-x: auto; scrollbar-width: none; }
 .social-follow-empty { margin: 0; color: var(--muted); font-size: 0.78rem; }
 .social-follow-requests { grid-column: 1 / -1; }
 .social-follow-request-help { margin: 0 0 0.6rem; color: var(--muted); font-size: 0.75rem; line-height: 1.45; }

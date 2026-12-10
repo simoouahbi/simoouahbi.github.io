@@ -365,7 +365,7 @@ function SocialFollowWidgetContent() {
         </div>
       )}
       {overview && (
-        <details className="social-follow-discover">
+        <details className="social-follow-discover" open>
           <summary>Browse other sites to follow</summary>
           <p>Open a site and send a request there; its owner can accept or decline.</p>
           {sitesToBrowse.length === 0 ? (

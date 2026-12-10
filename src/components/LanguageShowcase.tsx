@@ -1,6 +1,21 @@
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
+
+function trackLanguageCardPointer(event: PointerEvent<HTMLElement>) {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  if (bounds.width === 0 || bounds.height === 0) return;
+
+  const x = ((event.clientX - bounds.left) / bounds.width) * 100;
+  const y = ((event.clientY - bounds.top) / bounds.height) * 100;
+  event.currentTarget.style.setProperty('--pointer-x', `${Math.min(100, Math.max(0, x))}%`);
+  event.currentTarget.style.setProperty('--pointer-y', `${Math.min(100, Math.max(0, y))}%`);
+}
+
+function resetLanguageCardPointer(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.style.removeProperty('--pointer-x');
+  event.currentTarget.style.removeProperty('--pointer-y');
+}
 
 type LanguageMetric = {
   name: string;
@@ -96,7 +111,7 @@ export default function LanguageShowcase() {
           </p>
           <div className="language-grid">
             {metrics.languages.map((language) => (
-              <article className="language-card" key={language.name}>
+              <article className="language-card" key={language.name} onPointerMove={trackLanguageCardPointer} onPointerLeave={resetLanguageCardPointer}>
                 <div className="language-card-heading">
                   <span className="language-icon" aria-hidden="true">{languageIcons[language.name] ?? '💻'}</span>
                   <div>
