@@ -1,6 +1,6 @@
 {
   "method": "first-party source file bytes",
-  "totalSourceBytes": 409292,
+  "totalSourceBytes": 534814,
   "languages": [
     {
       "name": "Rust",
@@ -8,7 +8,7 @@
       "starterDirectory": "starters/rust",
       "fileCount": 1,
       "sourceBytes": 2932,
-      "actualPercent": 0.7,
+      "actualPercent": 0.5,
       "equalPercent": 12.5
     },
     {
@@ -17,7 +17,7 @@
       "starterDirectory": "starters/go",
       "fileCount": 2,
       "sourceBytes": 2599,
-      "actualPercent": 0.7,
+      "actualPercent": 0.5,
       "equalPercent": 12.5
     },
     {
@@ -26,25 +26,25 @@
       "starterDirectory": "starters/python",
       "fileCount": 4,
       "sourceBytes": 6161,
-      "actualPercent": 1.5,
+      "actualPercent": 1.1,
       "equalPercent": 12.5
     },
     {
       "name": "TypeScript",
       "extension": ".ts, .tsx",
       "starterDirectory": "starters/typescript",
-      "fileCount": 31,
-      "sourceBytes": 196005,
-      "actualPercent": 47.9,
+      "fileCount": 33,
+      "sourceBytes": 233060,
+      "actualPercent": 43.6,
       "equalPercent": 12.5
     },
     {
       "name": "JavaScript",
       "extension": ".js, .mjs, .cjs",
       "starterDirectory": "starters/javascript",
-      "fileCount": 10,
-      "sourceBytes": 97854,
-      "actualPercent": 23.9,
+      "fileCount": 14,
+      "sourceBytes": 174405,
+      "actualPercent": 32.6,
       "equalPercent": 12.5
     },
     {
@@ -53,7 +53,7 @@
       "starterDirectory": "starters/sql",
       "fileCount": 7,
       "sourceBytes": 4162,
-      "actualPercent": 1,
+      "actualPercent": 0.8,
       "equalPercent": 12.5
     },
     {
@@ -61,8 +61,8 @@
       "extension": ".css",
       "starterDirectory": "starters/css",
       "fileCount": 7,
-      "sourceBytes": 97518,
-      "actualPercent": 23.8,
+      "sourceBytes": 109434,
+      "actualPercent": 20.5,
       "equalPercent": 12.5
     },
     {
@@ -71,7 +71,7 @@
       "starterDirectory": "starters/html",
       "fileCount": 2,
       "sourceBytes": 2061,
-      "actualPercent": 0.5,
+      "actualPercent": 0.4,
       "equalPercent": 12.5
     }
   ]

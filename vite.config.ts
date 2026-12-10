@@ -23,6 +23,8 @@ export default defineConfig({
         about: resolve(projectRoot, 'about.html'),
         timeline: resolve(projectRoot, 'timeline.html'),
         music: resolve(projectRoot, 'music.html'),
+        instagramAutomation: resolve(projectRoot, 'instagram-automation.html'),
+        redditAutomation: resolve(projectRoot, 'reddit-automation.html'),
         protectedUsers: resolve(projectRoot, 'protectedUSERS_root_path_secure/index.html'),
       },
     },

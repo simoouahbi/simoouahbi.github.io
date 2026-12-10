@@ -12,7 +12,9 @@ import {
   Github,
   House,
   Info,
+  Instagram,
   ListMusic,
+  MessageCircle,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -32,6 +34,8 @@ import TimelineVideo from './components/TimelineVideo';
 import TimelinePage from './TimelinePage';
 import MusicPage from './MusicPage';
 import ProtectedUsersPage from './protectedUSERS_root_path_secure/ProtectedUsersPage';
+import InstagramAutomationPage from './InstagramAutomationPage';
+import RedditAutomationPage from './RedditAutomationPage';
 import { PUBLIC_PLAYLIST } from './music/playlist';
 import simoAvatar from '../assets/SIMOAVATAR.jpeg';
 
@@ -111,6 +115,8 @@ function EcoLeftSidebar({ open, onClose }: { open: boolean; onClose: () => void 
             <a href={SOURCE_URL} className="sidebar-link" target="_blank" rel="noreferrer"><ArrowUpRight size={18} /><span>Portfolio source</span></a>
             <a href={PROFILE_URL} className="sidebar-link" target="_blank" rel="noreferrer"><Github size={18} /><span>GitHub profile</span></a>
             <a href={PROTECTED_USERS_URL} className="sidebar-link"><UserPlus size={18} /><span>Protected users</span></a>
+            <a href="/instagram-automation.html" className="sidebar-link"><Instagram size={18} /><span>Instagram Agent</span></a>
+            <a href="/reddit-automation.html" className="sidebar-link"><MessageCircle size={18} /><span>Reddit Agent</span></a>
           </nav>
           <p className="sidebar-footnote">A small public starting point for the @eco ecosystem.</p>
         </div>
@@ -202,6 +208,8 @@ function HomePage() {
             <a className="secondary-button hero-cta" href={PROFILE_URL} target="_blank" rel="noreferrer"><Github size={16} /> GitHub profile <ArrowUpRight size={15} /></a>
             <a className="secondary-button hero-cta" href="/about.html"><Info size={16} /> About <ArrowUpRight size={15} /></a>
             <a className="secondary-button hero-cta" href="/music.html"><AudioLines size={16} /> Music <ArrowUpRight size={15} /></a>
+            <a className="secondary-button hero-cta" href="/instagram-automation.html"><Instagram size={16} /> Instagram Agent <ArrowUpRight size={15} /></a>
+            <a className="secondary-button hero-cta" href="/reddit-automation.html"><MessageCircle size={16} /> Reddit Agent <ArrowUpRight size={15} /></a>
           </div>
            <SocialFollowWidget />
           <p className="hero-caption">Personal portfolio · creative projects · stories in progress</p>
@@ -329,10 +337,12 @@ export default function App() {
   const isAbout = pathname.endsWith('/about.html');
   const isTimeline = pathname.endsWith('/timeline.html');
   const isMusic = pathname.endsWith('/music.html');
+  const isInstagramAutomation = pathname.endsWith('/instagram-automation.html');
+  const isRedditAutomation = pathname.endsWith('/reddit-automation.html');
   const isProtectedUsers = pathname.startsWith('/protectedUSERS_root_path_secure');
 
   useEffect(() => {
-    const appPaths = new Set(['/', '/index.html', '/about.html', '/timeline.html', '/music.html', PROTECTED_USERS_URL]);
+    const appPaths = new Set(['/', '/index.html', '/about.html', '/timeline.html', '/music.html', '/instagram-automation.html', '/reddit-automation.html', PROTECTED_USERS_URL]);
     const handleNavigation = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -381,6 +391,10 @@ export default function App() {
       ? 'Music Library'
       : isProtectedUsers
       ? 'Protected Users | Simoouahbi'
+      : isInstagramAutomation
+        ? 'Instagram Agent | Simoouahbi'
+      : isRedditAutomation
+        ? 'Reddit Agent | Simoouahbi'
       : isTimeline
         ? 'Portfolio Timeline | Simoouahbi'
         : isAbout
@@ -393,7 +407,7 @@ export default function App() {
     } catch {
       // The selected theme remains active for this page even if storage is disabled.
     }
-  }, [isAbout, isMusic, isProtectedUsers, isTimeline, theme]);
+  }, [isAbout, isInstagramAutomation, isMusic, isProtectedUsers, isRedditAutomation, isTimeline, theme]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -443,7 +457,7 @@ export default function App() {
         />
         <div className="main-container">
           <EcoLeftSidebar open={leftOpen} onClose={() => closeSidebar('left')} />
-          {isMusic ? <MusicPage /> : isProtectedUsers ? <ProtectedUsersPage /> : isTimeline ? <TimelinePage /> : isAbout ? <AboutPage /> : <HomePage />}
+          {isRedditAutomation ? <RedditAutomationPage /> : isMusic ? <MusicPage /> : isInstagramAutomation ? <InstagramAutomationPage /> : isProtectedUsers ? <ProtectedUsersPage /> : isTimeline ? <TimelinePage /> : isAbout ? <AboutPage /> : <HomePage />}
           <EcoRightSidebar
             open={rightOpen}
             onClose={() => closeSidebar('right')}
