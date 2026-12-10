@@ -4,6 +4,17 @@ The GitHub Pages dashboard is static. OAuth, encrypted refresh-token storage, AI
 
 Each user connects their own Reddit account. Their settings and encrypted refresh token are keyed to the authenticated Reddit username; disconnecting one account does not affect another. The dashboard can generate a draft, let the user edit it, and publish only after an explicit confirmation. Daily publishing is separately opt-in.
 
+## One provider app for all repository sites
+
+The GitHub Pages repositories are frontends that link to this central dashboard. They do not each need a separate Reddit developer app or a separate Reddit client ID/secret:
+
+- Use **one Reddit web app** for the central `eco-reddit-automation` Worker.
+- Every repository account can authorize its own Reddit username through that same app.
+- The Worker keeps settings and encrypted refresh tokens isolated by authenticated Reddit username.
+- Keep `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, and `REDDIT_ENCRYPTION_KEY` only in the central Worker secrets.
+
+Creating a separate Worker, callback URL, and Reddit app for every GitHub repository would duplicate credentials and make account isolation harder. Use one app per provider unless a repository intentionally needs a separate provider deployment.
+
 ## Requirements
 
 - A Reddit developer app with **web app** type and a redirect URI matching the Worker callback exactly.
@@ -17,13 +28,22 @@ Review Reddit's current [OAuth documentation](https://www.reddit.com/dev/api/oau
 
 ## 1. Configure a Reddit web app
 
-In Reddit's app preferences, create or select a **web app** and set its redirect URI to:
+1. Sign in to the Reddit account that owns the developer app.
+2. Open [Reddit app preferences](https://www.reddit.com/prefs/apps).
+3. Select **create another app...**.
+4. Choose **web app**.
+5. Enter a name and description.
+6. Set the redirect URI to exactly:
 
 ```text
 https://eco-reddit-automation.simoouahbi-483.workers.dev/oauth/callback
 ```
 
-Use the app's client ID and secret. These are app credentials, not your Reddit username or password. If you cannot create an app because Reddit reports its client limit, the Worker cannot bypass that restriction.
+7. Save the app.
+
+On the app card, Reddit shows the **client ID** as the short string directly under the app name. The **secret** is shown in the app card's `secret` field. Copy them only into the Worker secrets below; do not put them in a repository, GitHub Actions variable, Pages build, or chat.
+
+These are app credentials, not your Reddit username or password. If Reddit reports that the maximum number of clients has been reached, revoking authorized user apps does not remove developer-app client limits. Use an existing eligible web app or resolve the limit through Reddit's official developer support; the Worker cannot bypass Reddit's app creation limit.
 
 ## 2. Deploy the independent Worker
 
