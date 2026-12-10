@@ -33,6 +33,16 @@ type Draft = { imageUrl: string; caption: string };
 
 const API_URL = import.meta.env.VITE_INSTAGRAM_WORKER_URL?.trim().replace(/\/+$/, '') ?? '';
 const SESSION_STORAGE = 'eco-instagram-session-v1';
+
+function publicImageHref(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 const DEFAULT_PROMPT = [
   'Write one original Instagram caption. Keep it clear, useful, and natural.',
   'Do not claim to see image details that are not available in the URL.',
@@ -272,6 +282,7 @@ export default function InstagramAutomationPage() {
   }
 
   const canManage = Boolean(sessionToken);
+  const previewImageHref = draft ? publicImageHref(draft.imageUrl) : null;
 
   return (
     <main id="main" className="page-main instagram-automation-page social-agent-page" tabIndex={-1}>
@@ -541,13 +552,15 @@ export default function InstagramAutomationPage() {
           </div>
           <div className="instagram-preview-grid">
             <div className="instagram-image-preview">
-              <img
-                src={draft.imageUrl}
-                alt="Selected image preview"
-                onError={(event) => {
-                  event.currentTarget.hidden = true;
-                }}
-              />
+              {previewImageHref ? (
+                <a href={previewImageHref} target="_blank" rel="noreferrer">
+                  <Image size={20} />
+                  <span>Open the selected photo preview</span>
+                  <ExternalLink size={16} />
+                </a>
+              ) : (
+                <p>The selected image URL is not a valid public HTTPS address.</p>
+              )}
             </div>
             <label className="instagram-field">
               <span>Caption · edit before publishing</span>
