@@ -13,6 +13,12 @@
     "api:dev": "npm --prefix api run dev",
     "api:build": "npm --prefix api run build",
     "api:start": "npm --prefix api start",
+    "instagram:dev": "npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler dev --config wrangler.instagram.jsonc",
+    "instagram:deploy": "npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler deploy --config wrangler.instagram.jsonc",
+    "test:instagram-worker": "node --test api/instagram-automation-worker.test.mjs",
+    "reddit:dev": "npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler dev --config wrangler.reddit.jsonc",
+    "reddit:deploy": "npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler deploy --config wrangler.reddit.jsonc",
+    "test:reddit-worker": "node --test api/reddit-automation-worker.test.mjs",
     "generate:language-metrics": "node scripts/generate-language-metrics.mjs"
   },
   "dependencies": {

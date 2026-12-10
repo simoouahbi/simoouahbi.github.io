@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: MIT
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { test } from 'node:test';
+import worker, { InstagramAutomationStore } from './instagram-automation-worker.mjs';
+
+const origin = 'https://simoouahbi.github.io';
+const ownerSessionToken = 'test-instagram-owner-session';
+const encryptionKey = Buffer.alloc(32, 9).toString('base64');
+
+class MemoryStorage {
+  values = new Map();
+
+  async get(key) {
+    const value = this.values.get(key);
+    return value === undefined ? undefined : structuredClone(value);
+  }
+
+  async put(key, value) {
+    this.values.set(key, structuredClone(value));
+  }
+
+  async delete(key) {
+    return this.values.delete(key);
+  }
+
+  async list({ prefix = '' } = {}) {
+    return new Map(
+      [...this.values.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => [key, structuredClone(value)]),
+    );
+  }
+}
+
+function createEnvironment(overrides = {}) {
+  const ctx = { storage: new MemoryStorage() };
+  const env = {
+    ALLOWED_ORIGINS: origin,
+    FRONTEND_URL: origin,
+    INSTAGRAM_CLIENT_ID: 'test-meta-app-id',
+    INSTAGRAM_CLIENT_SECRET: 'test-meta-app-secret',
+    INSTAGRAM_ENCRYPTION_KEY: encryptionKey,
+    INSTAGRAM_GRAPH_API_VERSION: 'v24.0',
+    INSTAGRAM_STORE: {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (request) => new InstagramAutomationStore(ctx, env).fetch(request) }),
+    },
+    ...overrides,
+  };
+  return { env, ctx };
+}
+
+function apiRequest(path, { method = 'GET', body, token = ownerSessionToken, headers = {} } = {}) {
+  return new Request(`https://worker.example${path}`, {
+    method,
+    headers: {
+      Origin: origin,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function grantOwnerSession(ctx, token = ownerSessionToken, accountId = '42') {
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  await ctx.storage.put(`instagram-session:${tokenHash}`, {
+    accountId,
+    expiresAt: Date.now() + 60_000,
+  });
+}
+
+function oauthState(ctx, state = 'valid-state') {
+  return ctx.storage.put(`oauth-state:${state}`, {
+    expiresAt: Date.now() + 60_000,
+    redirectUri: 'https://worker.example/oauth/callback',
+  });
+}
+
+test('health endpoint is public and reports the Instagram callback route', async () => {
+  const response = await worker.fetch(new Request('https://worker.example/healthz'), {});
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    service: 'ECO Instagram automation',
+    status: 'ok',
+    callback: '/oauth/callback',
+  });
+});
+
+test('API enforces allowed origins and answers CORS preflight', async () => {
+  const { env } = createEnvironment();
+  const rejected = await worker.fetch(
+    new Request('https://worker.example/api/instagram/status', {
+      headers: { Origin: 'https://untrusted.example' },
+    }),
+    env,
+  );
+  assert.equal(rejected.status, 403);
+
+  const preflight = await worker.fetch(
+    new Request('https://worker.example/api/instagram/settings', {
+      method: 'OPTIONS',
+      headers: { Origin: origin },
+    }),
+    env,
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
+});
+
+test('OAuth start requires Meta application credentials', async () => {
+  const missingCredentials = createEnvironment({ INSTAGRAM_CLIENT_ID: '' });
+  const credentialsResponse = await worker.fetch(
+    apiRequest('/api/instagram/oauth/start', {
+      method: 'POST',
+      token: null,
+    }),
+    missingCredentials.env,
+  );
+  assert.equal(credentialsResponse.status, 503);
+});
+
+test('OAuth start returns a state-bound Instagram authorization URL with minimal publish scopes', async () => {
+  const { env, ctx } = createEnvironment();
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/oauth/start', {
+      method: 'POST',
+      token: null,
+    }),
+    env,
+  );
+  assert.equal(response.status, 200);
+  const { authorizationUrl } = await response.json();
+  const authorization = new URL(authorizationUrl);
+  assert.equal(authorization.origin, 'https://www.instagram.com');
+  assert.equal(authorization.pathname, '/oauth/authorize');
+  assert.equal(
+    authorization.searchParams.get('scope'),
+    'instagram_business_basic,instagram_business_content_publish',
+  );
+  assert.equal(
+    authorization.searchParams.get('redirect_uri'),
+    'https://worker.example/oauth/callback',
+  );
+  assert.ok(await ctx.storage.get(`oauth-state:${authorization.searchParams.get('state')}`));
+});
+
+test('OAuth sessions and settings are isolated for each authorized Instagram account', async () => {
+  const { env, ctx } = createEnvironment();
+  await oauthState(ctx, 'account-one-state');
+  await oauthState(ctx, 'account-two-state');
+  const originalFetch = globalThis.fetch;
+  let tokenNumber = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.instagram.com') {
+      tokenNumber += 1;
+      return Response.json({ access_token: `short-lived-token-${tokenNumber}` });
+    }
+    if (url.pathname === '/access_token') {
+      const shortToken = url.searchParams.get('access_token');
+      const accountNumber = shortToken.endsWith('-1') ? 'one' : 'two';
+      return Response.json({
+        access_token: `long-lived-token-${accountNumber}`,
+        expires_in: 5_184_000,
+      });
+    }
+    if (url.pathname.endsWith('/me')) {
+      const firstAccount = url.searchParams.get('access_token') === 'long-lived-token-one';
+      return Response.json({
+        user_id: firstAccount ? '42' : '84',
+        username: firstAccount ? 'instagram-owner-one' : 'instagram-owner-two',
+      });
+    }
+    throw new Error(`Unexpected mocked Instagram endpoint: ${url}`);
+  };
+
+  try {
+    const store = new InstagramAutomationStore(ctx, env);
+    const firstCallback = await store.fetch(
+      new Request(
+        'https://instagram-automation-store/oauth/callback?state=account-one-state&code=oauth-code-one',
+      ),
+    );
+    const secondCallback = await store.fetch(
+      new Request(
+        'https://instagram-automation-store/oauth/callback?state=account-two-state&code=oauth-code-two',
+      ),
+    );
+    const firstToken = new URLSearchParams(new URL(firstCallback.headers.get('Location')).hash.slice(1))
+      .get('instagram-session');
+    const secondToken = new URLSearchParams(new URL(secondCallback.headers.get('Location')).hash.slice(1))
+      .get('instagram-session');
+    assert.ok(firstToken);
+    assert.ok(secondToken);
+    assert.notEqual(firstToken, secondToken);
+
+    const firstSettings = await worker.fetch(
+      apiRequest('/api/instagram/status', { token: firstToken }),
+      env,
+    );
+    const secondSettings = await worker.fetch(
+      apiRequest('/api/instagram/status', { token: secondToken }),
+      env,
+    );
+    assert.equal((await firstSettings.json()).username, 'instagram-owner-one');
+    assert.equal((await secondSettings.json()).username, 'instagram-owner-two');
+
+    const disconnected = await worker.fetch(
+      apiRequest('/api/instagram/disconnect', { method: 'POST', token: firstToken }),
+      env,
+    );
+    assert.equal(disconnected.status, 200);
+    assert.equal(
+      (await worker.fetch(apiRequest('/api/instagram/status', { token: secondToken }), env)).status,
+      200,
+    );
+    assert.equal(await store.readSettings('42').then((settings) => settings.connected), false);
+    assert.equal(await store.readSettings('84').then((settings) => settings.connected), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('settings endpoints require a session and daily schedules need multiple HTTPS images', async () => {
+  const { env, ctx } = createEnvironment();
+  const unauthorized = await worker.fetch(
+    apiRequest('/api/instagram/status', { token: null }),
+    env,
+  );
+  assert.equal(unauthorized.status, 401);
+
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const invalidTime = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['https://images.example/post.jpg'],
+        time: '09:07',
+        prompt: 'Write a useful caption.',
+        enabled: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(invalidTime.status, 400);
+
+  const insufficientImages = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['https://images.example/post.jpg'],
+        time: '09:00',
+        prompt: 'Write a useful caption.',
+        enabled: true,
+      },
+    }),
+    env,
+  );
+  assert.equal(insufficientImages.status, 400);
+  assert.match((await insufficientImages.json()).error, /at least two image URLs/);
+
+  const unsafeImage = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['http://images.example/post.jpg'],
+        time: '09:00',
+        prompt: 'Write a useful caption.',
+        enabled: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(unsafeImage.status, 400);
+});
+
+test('manual publishing uses the authorized token and does not expose it in status', async () => {
+  const { env, ctx } = createEnvironment();
+  await oauthState(ctx);
+  const originalFetch = globalThis.fetch;
+  const graphCalls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.instagram.com')
+      return Response.json({ access_token: 'short-lived-token' });
+    if (url.pathname === '/access_token')
+      return Response.json({ access_token: 'long-lived-token', expires_in: 5_184_000 });
+    if (url.pathname.endsWith('/me'))
+      return Response.json({ user_id: '42', username: 'instagram-owner' });
+
+    graphCalls.push({ url, init });
+    if (url.pathname.endsWith('/content_publishing_limit'))
+      return Response.json({ data: [{ quota_usage: 0 }] });
+    if (url.pathname.endsWith('/media') && init.method === 'POST')
+      return Response.json({ id: 'container-1' });
+    if (url.pathname.endsWith('/container-1')) return Response.json({ status_code: 'FINISHED' });
+    if (url.pathname.endsWith('/media_publish')) return Response.json({ id: 'published-media-1' });
+    throw new Error(`Unexpected mocked Instagram endpoint: ${url}`);
+  };
+
+  try {
+    const store = new InstagramAutomationStore(ctx, env);
+    const callback = await store.fetch(
+      new Request(
+        'https://instagram-automation-store/oauth/callback?state=valid-state&code=oauth-code',
+      ),
+    );
+    const returnUrl = new URL(callback.headers.get('Location'));
+    const sessionToken = new URLSearchParams(returnUrl.hash.slice(1)).get('instagram-session');
+    assert.ok(sessionToken);
+
+    const publishResponse = await worker.fetch(
+      apiRequest('/api/instagram/publish', {
+        method: 'POST',
+        token: sessionToken,
+        body: {
+          imageUrl: 'https://images.example/first-post.jpg',
+          caption: 'A reviewed caption for my first post.',
+        },
+      }),
+      env,
+    );
+    assert.equal(publishResponse.status, 200);
+    const published = await publishResponse.json();
+    assert.equal(published.mediaId, 'published-media-1');
+    assert.equal(published.settings.lastMediaId, 'published-media-1');
+    assert.equal(JSON.stringify(published).includes('long-lived-token'), false);
+
+    const createMediaCall = graphCalls.find(
+      ({ url, init }) => url.pathname.endsWith('/media') && init.method === 'POST',
+    );
+    assert.ok(createMediaCall);
+    assert.equal(createMediaCall.init.headers.Authorization, 'Bearer long-lived-token');
+    assert.equal(
+      new URLSearchParams(createMediaCall.init.body).get('image_url'),
+      'https://images.example/first-post.jpg',
+    );
+    assert.equal(
+      new URLSearchParams(createMediaCall.init.body).get('caption'),
+      'A reviewed caption for my first post.',
+    );
+
+    const statusResponse = await worker.fetch(
+      apiRequest('/api/instagram/status', { token: sessionToken }),
+      env,
+    );
+    const statusBody = await statusResponse.text();
+    assert.equal(statusResponse.status, 200);
+    assert.equal(statusBody.includes('accessTokenEncrypted'), false);
+    assert.equal(statusBody.includes('long-lived-token'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

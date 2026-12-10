@@ -1,0 +1,756 @@
+// SPDX-License-Identifier: MIT
+
+const STORE_ID = 'instagram-automation-primary';
+const API_PREFIX = '/api/instagram';
+const SETTINGS_PREFIX = 'instagram-settings:';
+const SESSION_PREFIX = 'instagram-session:';
+const DEFAULT_TIME = '09:00';
+const DEFAULT_TIME_ZONE = 'Africa/Casablanca';
+const DEFAULT_PROMPT = [
+  'Write one original Instagram caption about the subject suggested by the image URL.',
+  'Keep it clear, useful, and natural. Do not claim to have seen image details that are not',
+  'available in the URL. Avoid unsupported claims and excessive hashtags. Return only the caption.',
+].join(' ');
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_PROMPT_CHARS = 3000;
+const MAX_CAPTION_CHARS = 2200;
+const MAX_MEDIA_URLS = 30;
+const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const encoder = new TextEncoder();
+
+function jsonResponse(status, value, headers = {}) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: {
+      'Cache-Control': 'no-store',
+      'Content-Type': 'application/json; charset=utf-8',
+      ...headers,
+    },
+  });
+}
+
+function configuredOrigins(env) {
+  return new Set(
+    (env.ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+function cors(response, origin) {
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', origin);
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Accept, Authorization, Content-Type');
+  headers.append('Vary', 'Origin');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function storeStub(env) {
+  if (!env.INSTAGRAM_STORE) throw new Error('INSTAGRAM_STORE is not configured.');
+  return env.INSTAGRAM_STORE.get(env.INSTAGRAM_STORE.idFromName(STORE_ID));
+}
+
+async function readJson(request) {
+  const contentLength = Number(request.headers.get('Content-Length') ?? 0);
+  if (contentLength > MAX_BODY_BYTES) throw new RangeError('Request body is too large.');
+  const text = await request.text();
+  if (encoder.encode(text).byteLength > MAX_BODY_BYTES)
+    throw new RangeError('Request body is too large.');
+  return JSON.parse(text);
+}
+
+function forwardToStore(request, env, pathname) {
+  const url = new URL(request.url);
+  const target = new URL(`${pathname}${url.search}`, 'https://instagram-automation-store');
+  target.searchParams.set('_worker_origin', url.origin);
+  return storeStub(env).fetch(new Request(target, request));
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === '/' || url.pathname === '/healthz') {
+      return jsonResponse(200, {
+        service: 'ECO Instagram automation',
+        status: 'ok',
+        callback: '/oauth/callback',
+      });
+    }
+
+    if (url.pathname.startsWith(API_PREFIX)) {
+      const origin = request.headers.get('Origin');
+      const origins = configuredOrigins(env);
+      if (!origin || !origins.has(origin.toLowerCase())) {
+        return jsonResponse(403, { error: 'A configured website origin is required.' });
+      }
+      if (request.method === 'OPTIONS') {
+        return cors(new Response(null, { status: 204 }), origin);
+      }
+      if (!['GET', 'POST', 'PUT'].includes(request.method)) {
+        return cors(
+          jsonResponse(
+            405,
+            { error: 'Method not allowed.' },
+            {
+              Allow: 'GET, POST, PUT, OPTIONS',
+            },
+          ),
+          origin,
+        );
+      }
+      try {
+        return cors(await forwardToStore(request, env, url.pathname), origin);
+      } catch (error) {
+        console.error('Instagram automation request failed.', error);
+        return cors(
+          jsonResponse(503, { error: 'The Instagram automation service is unavailable.' }),
+          origin,
+        );
+      }
+    }
+
+    if (url.pathname === '/oauth/callback') {
+      try {
+        return await forwardToStore(request, env, url.pathname);
+      } catch (error) {
+        console.error('Instagram OAuth callback failed.', error);
+        return new Response('Instagram connection failed. Check the Worker logs and try again.', {
+          status: 503,
+        });
+      }
+    }
+
+    return new Response('Not found.', { status: 404 });
+  },
+
+  scheduled(_controller, env, ctx) {
+    ctx.waitUntil(
+      (async () => {
+        try {
+          await storeStub(env).fetch(
+            new Request('https://instagram-automation-store/internal/scheduled', {
+              method: 'POST',
+            }),
+          );
+        } catch (error) {
+          console.error('Scheduled Instagram publishing failed.', error);
+        }
+      })(),
+    );
+  },
+};
+
+function encodeBase64(value) {
+  let binary = '';
+  for (const byte of value) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function decodeBase64(value) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function randomToken(byteLength = 32) {
+  return encodeBase64(crypto.getRandomValues(new Uint8Array(byteLength)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+async function digest(value) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+}
+
+function encodeHex(value) {
+  return Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function encryptionKey(env) {
+  if (!env.INSTAGRAM_ENCRYPTION_KEY) throw new Error('INSTAGRAM_ENCRYPTION_KEY is not configured.');
+  const raw = decodeBase64(env.INSTAGRAM_ENCRYPTION_KEY);
+  if (raw.byteLength !== 32)
+    throw new Error('INSTAGRAM_ENCRYPTION_KEY must decode to exactly 32 bytes.');
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function encryptToken(value, env) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    await encryptionKey(env),
+    encoder.encode(value),
+  );
+  return `${encodeBase64(iv)}.${encodeBase64(new Uint8Array(encrypted))}`;
+}
+
+async function decryptToken(value, env) {
+  if (typeof value !== 'string') throw new Error('No Instagram access token is stored.');
+  const [encodedIv, encodedCiphertext] = value.split('.');
+  if (!encodedIv || !encodedCiphertext) throw new Error('The saved Instagram token is invalid.');
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: decodeBase64(encodedIv) },
+    await encryptionKey(env),
+    decodeBase64(encodedCiphertext),
+  );
+  return new TextDecoder().decode(plaintext);
+}
+
+function defaultSettings() {
+  return {
+    connected: false,
+    username: null,
+    imageUrls: [],
+    time: DEFAULT_TIME,
+    timeZone: DEFAULT_TIME_ZONE,
+    prompt: DEFAULT_PROMPT,
+    enabled: false,
+    lastAttemptDate: null,
+    lastStatus: 'not_configured',
+    lastMessage: null,
+    lastMediaId: null,
+  };
+}
+
+function publicSettings(value) {
+  return {
+    connected: Boolean(value.connected),
+    username: value.username ?? null,
+    imageUrls: Array.isArray(value.imageUrls) ? value.imageUrls : [],
+    time: value.time ?? DEFAULT_TIME,
+    timeZone: value.timeZone ?? DEFAULT_TIME_ZONE,
+    prompt: value.prompt ?? DEFAULT_PROMPT,
+    enabled: Boolean(value.enabled),
+    lastAttemptDate: value.lastAttemptDate ?? null,
+    lastStatus: value.lastStatus ?? 'not_configured',
+    lastMessage: value.lastMessage ?? null,
+    lastMediaId: value.lastMediaId ?? null,
+  };
+}
+
+function validTime(value) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):(00|15|30|45)$/.test(value);
+}
+
+function normalizeImageUrls(value) {
+  if (!Array.isArray(value) || value.length > MAX_MEDIA_URLS) {
+    throw new TypeError(`Use no more than ${MAX_MEDIA_URLS} public image URLs.`);
+  }
+  const urls = value.map((entry) => {
+    if (typeof entry !== 'string') throw new TypeError('Every media URL must be text.');
+    const url = new URL(entry.trim());
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      throw new TypeError('Media URLs must use HTTPS and cannot contain credentials.');
+    }
+    return url.toString();
+  });
+  if (new Set(urls).size !== urls.length) throw new TypeError('Remove duplicate image URLs.');
+  return urls;
+}
+
+function validateCaption(value) {
+  if (typeof value !== 'string') throw new TypeError('Caption must be text.');
+  const caption = value.trim();
+  if (!caption || caption.length > MAX_CAPTION_CHARS) {
+    throw new TypeError(`Caption must contain 1 to ${MAX_CAPTION_CHARS} characters.`);
+  }
+  return caption;
+}
+
+function callbackUrl(workerOrigin) {
+  if (!workerOrigin) throw new Error('The public Worker origin is missing.');
+  const base = new URL(workerOrigin);
+  if (base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
+    throw new Error('The Worker origin must use HTTPS outside local development.');
+  }
+  return new URL('/oauth/callback', base).toString();
+}
+
+function frontendReturnUrl(env, status, sessionToken) {
+  const frontend = new URL(env.FRONTEND_URL ?? 'https://simoouahbi.github.io');
+  const result = new URL('/instagram-automation.html', frontend);
+  result.searchParams.set('instagram', status);
+  if (sessionToken)
+    result.hash = new URLSearchParams({ 'instagram-session': sessionToken }).toString();
+  return result.toString();
+}
+
+function graphApiBase(env) {
+  const version = (env.INSTAGRAM_GRAPH_API_VERSION ?? 'v24.0').trim();
+  if (!/^v\d+\.\d+$/.test(version))
+    throw new Error('INSTAGRAM_GRAPH_API_VERSION must look like v24.0.');
+  return `https://graph.instagram.com/${version}`;
+}
+
+async function graphRequest(env, token, path, init = {}) {
+  const url = new URL(`${graphApiBase(env)}/${path.replace(/^\/+/, '')}`);
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(init.body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+      ...init.headers,
+    },
+  });
+  const payload = await response.json();
+  if (!response.ok || payload?.error) {
+    const message = payload?.error?.message;
+    throw new Error(
+      typeof message === 'string' ? message : `Instagram API returned HTTP ${response.status}.`,
+    );
+  }
+  return payload;
+}
+
+async function refreshLongLivedToken(env, token) {
+  const url = new URL('https://graph.instagram.com/refresh_access_token');
+  url.searchParams.set('grant_type', 'ig_refresh_token');
+  url.searchParams.set('access_token', token);
+  const response = await fetch(url);
+  const payload = await response.json();
+  if (!response.ok || typeof payload.access_token !== 'string') {
+    throw new Error('Instagram token refresh failed. Reconnect the Instagram account.');
+  }
+  return {
+    token: payload.access_token,
+    expiresAt: Date.now() + Number(payload.expires_in ?? 0) * 1000,
+  };
+}
+
+async function accessTokenFor(settings, env, saveSettings) {
+  if (!settings.accessTokenEncrypted) throw new Error('Reconnect the Instagram account.');
+  let token = await decryptToken(settings.accessTokenEncrypted, env);
+  if (Number(settings.tokenExpiresAt ?? 0) - Date.now() < 7 * 24 * 60 * 60 * 1000) {
+    const refreshed = await refreshLongLivedToken(env, token);
+    token = refreshed.token;
+    settings.accessTokenEncrypted = await encryptToken(token, env);
+    settings.tokenExpiresAt = refreshed.expiresAt;
+    await saveSettings(settings);
+  }
+  return token;
+}
+
+async function generateCaption(env, prompt, imageUrl) {
+  if (!env.AI) throw new Error('Workers AI is not configured for this Instagram Worker.');
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT_CHARS) {
+    throw new TypeError(`Prompt must contain 1 to ${MAX_PROMPT_CHARS} characters.`);
+  }
+  const result = await env.AI.run(AI_MODEL, {
+    messages: [
+      {
+        role: 'system',
+        content:
+          'Write a concise Instagram caption. You cannot inspect the image URL; do not infer unseen image details. Return plain text only.',
+      },
+      {
+        role: 'user',
+        content: `Image URL: ${imageUrl}\nInstructions: ${prompt.trim()}`,
+      },
+    ],
+    max_tokens: 350,
+  });
+  const caption = typeof result === 'string' ? result.trim() : result?.response?.trim();
+  if (typeof caption !== 'string' || !caption) throw new Error('The AI model returned no caption.');
+  return validateCaption(caption);
+}
+
+async function publishImage(env, token, userId, imageUrl, caption) {
+  const limit = await graphRequest(
+    env,
+    token,
+    `${encodeURIComponent(userId)}/content_publishing_limit`,
+  );
+  const usage = Array.isArray(limit.data) ? Number(limit.data[0]?.quota_usage ?? 0) : 0;
+  if (usage >= 100)
+    throw new Error('Instagram daily publishing limit reached. Try again after the limit resets.');
+
+  const container = await graphRequest(env, token, `${encodeURIComponent(userId)}/media`, {
+    method: 'POST',
+    body: new URLSearchParams({ image_url: imageUrl, caption }),
+  });
+  if (typeof container.id !== 'string')
+    throw new Error('Instagram did not return a media container ID.');
+
+  let status = 'IN_PROGRESS';
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const result = await graphRequest(env, token, container.id + '?fields=status_code');
+    status = result.status_code ?? 'IN_PROGRESS';
+    if (status === 'FINISHED') break;
+    if (status === 'ERROR' || status === 'EXPIRED') {
+      throw new Error(
+        `Instagram could not process this image (${status}). Verify it is a public JPEG image URL.`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+  if (status !== 'FINISHED')
+    throw new Error('Instagram is still processing the image. Try publishing again later.');
+
+  const published = await graphRequest(env, token, `${encodeURIComponent(userId)}/media_publish`, {
+    method: 'POST',
+    body: new URLSearchParams({ creation_id: container.id }),
+  });
+  if (typeof published.id !== 'string')
+    throw new Error('Instagram did not confirm the published media ID.');
+  return published.id;
+}
+
+function localDateAndTime(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return {
+    date: `${values.year}-${values.month}-${values.day}`,
+    time: `${values.hour}:${values.minute}`,
+  };
+}
+
+function dayIndex(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+export class InstagramAutomationStore {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    try {
+      return await this.route(request);
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        return jsonResponse(400, { error: 'Request body must be valid JSON.' });
+      }
+      if (error instanceof RangeError) {
+        return jsonResponse(413, { error: error.message });
+      }
+      if (error instanceof TypeError) {
+        return jsonResponse(400, { error: error.message });
+      }
+      console.error('Instagram automation store request failed.', error);
+      return jsonResponse(500, {
+        error: error instanceof Error ? error.message : 'The request failed.',
+      });
+    }
+  }
+
+  settingsKey(accountId) {
+    return `${SETTINGS_PREFIX}${accountId}`;
+  }
+
+  async readSettings(accountId) {
+    return { ...defaultSettings(), ...((await this.ctx.storage.get(this.settingsKey(accountId))) ?? {}) };
+  }
+
+  async saveSettings(accountId, settings) {
+    await this.ctx.storage.put(this.settingsKey(accountId), settings);
+  }
+
+  async requireOwnerSession(request) {
+    const suppliedToken = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+    if (!suppliedToken) {
+      return jsonResponse(401, {
+        error: 'Connect an Instagram account to manage its automation.',
+      });
+    }
+    const tokenHash = encodeHex(await digest(suppliedToken));
+    const storedSession = await this.ctx.storage.get(`${SESSION_PREFIX}${tokenHash}`);
+    if (!storedSession || storedSession.expiresAt <= Date.now()) {
+      if (storedSession?.expiresAt <= Date.now()) {
+        await this.ctx.storage.delete(`${SESSION_PREFIX}${tokenHash}`);
+      }
+      return jsonResponse(401, {
+        error: 'The Instagram management session is invalid. Reconnect Instagram.',
+      });
+    }
+    return storedSession;
+  }
+
+  async route(request) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+    if (pathname === '/oauth/callback' && request.method === 'GET') return this.completeOAuth(url);
+    if (pathname === '/internal/scheduled' && request.method === 'POST') {
+      await this.runScheduled();
+      return jsonResponse(200, { ok: true });
+    }
+    if (!pathname.startsWith(API_PREFIX)) return jsonResponse(404, { error: 'Not found.' });
+    if (pathname === `${API_PREFIX}/oauth/start` && request.method === 'POST')
+      return this.startOAuth(request);
+
+    const session = await this.requireOwnerSession(request);
+    if (session instanceof Response) return session;
+
+    if (pathname === `${API_PREFIX}/status` && request.method === 'GET') {
+      return jsonResponse(200, publicSettings(await this.readSettings(session.accountId)));
+    }
+    if (pathname === `${API_PREFIX}/settings` && request.method === 'PUT')
+      return this.updateSettings(request, session.accountId);
+    if (pathname === `${API_PREFIX}/preview` && request.method === 'POST')
+      return this.preview(request);
+    if (pathname === `${API_PREFIX}/publish` && request.method === 'POST')
+      return this.publishNow(request, session.accountId);
+    if (pathname === `${API_PREFIX}/disconnect` && request.method === 'POST')
+      return this.disconnect(session.accountId);
+    return jsonResponse(404, { error: 'Not found.' });
+  }
+
+  async startOAuth(request) {
+    if (!this.env.INSTAGRAM_CLIENT_ID || !this.env.INSTAGRAM_CLIENT_SECRET) {
+      return jsonResponse(503, {
+        error: 'Set INSTAGRAM_CLIENT_ID and INSTAGRAM_CLIENT_SECRET on the Worker first.',
+      });
+    }
+    let redirectUri;
+    try {
+      redirectUri = callbackUrl(new URL(request.url).searchParams.get('_worker_origin'));
+    } catch (error) {
+      return jsonResponse(503, { error: error.message });
+    }
+    const state = randomToken();
+    await this.ctx.storage.put(`oauth-state:${state}`, {
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      redirectUri,
+    });
+    const authorizationUrl = new URL('https://www.instagram.com/oauth/authorize');
+    authorizationUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
+    authorizationUrl.searchParams.set('response_type', 'code');
+    authorizationUrl.searchParams.set('redirect_uri', redirectUri);
+    authorizationUrl.searchParams.set(
+      'scope',
+      'instagram_business_basic,instagram_business_content_publish',
+    );
+    authorizationUrl.searchParams.set('state', state);
+    authorizationUrl.searchParams.set('enable_fb_login', '0');
+    return jsonResponse(200, { authorizationUrl: authorizationUrl.toString() });
+  }
+
+  async completeOAuth(url) {
+    const state = url.searchParams.get('state');
+    const status = (value, sessionToken) =>
+      Response.redirect(frontendReturnUrl(this.env, value, sessionToken), 302);
+    if (url.searchParams.has('error') || !state) return status('authorization_cancelled');
+    const storedState = await this.ctx.storage.get(`oauth-state:${state}`);
+    await this.ctx.storage.delete(`oauth-state:${state}`);
+    if (!storedState || storedState.expiresAt < Date.now()) return status('invalid_state');
+    const code = url.searchParams.get('code');
+    if (!code || typeof storedState.redirectUri !== 'string') return status('authorization_failed');
+
+    const shortTokenResponse = await fetch('https://api.instagram.com/oauth/access_token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: this.env.INSTAGRAM_CLIENT_ID,
+        client_secret: this.env.INSTAGRAM_CLIENT_SECRET,
+        grant_type: 'authorization_code',
+        redirect_uri: storedState.redirectUri,
+        code,
+      }),
+    });
+    const shortToken = await shortTokenResponse.json();
+    if (!shortTokenResponse.ok || typeof shortToken.access_token !== 'string') {
+      console.error('Instagram OAuth token exchange failed.', shortTokenResponse.status);
+      return status('token_exchange_failed');
+    }
+
+    const longTokenUrl = new URL('https://graph.instagram.com/access_token');
+    longTokenUrl.searchParams.set('grant_type', 'ig_exchange_token');
+    longTokenUrl.searchParams.set('client_secret', this.env.INSTAGRAM_CLIENT_SECRET);
+    longTokenUrl.searchParams.set('access_token', shortToken.access_token);
+    const longTokenResponse = await fetch(longTokenUrl);
+    const longToken = await longTokenResponse.json();
+    if (!longTokenResponse.ok || typeof longToken.access_token !== 'string') {
+      console.error('Instagram long-lived token exchange failed.', longTokenResponse.status);
+      return status('token_exchange_failed');
+    }
+
+    const profileUrl = new URL(`${graphApiBase(this.env)}/me`);
+    profileUrl.searchParams.set('fields', 'user_id,username');
+    profileUrl.searchParams.set('access_token', longToken.access_token);
+    const profileResponse = await fetch(profileUrl);
+    const profile = await profileResponse.json();
+    if (!profileResponse.ok || typeof profile.username !== 'string' || !profile.user_id) {
+      console.error('Instagram identity lookup failed.', profileResponse.status);
+      return status('identity_failed');
+    }
+    const accountId = String(profile.user_id);
+    const settings = await this.readSettings(accountId);
+    settings.connected = true;
+    settings.username = profile.username;
+    settings.instagramUserId = accountId;
+    settings.accessTokenEncrypted = await encryptToken(longToken.access_token, this.env);
+    settings.tokenExpiresAt = Date.now() + Number(longToken.expires_in ?? 0) * 1000;
+    await this.saveSettings(accountId, settings);
+
+    const sessionToken = randomToken();
+    const tokenHash = encodeHex(await digest(sessionToken));
+    await this.ctx.storage.put(`${SESSION_PREFIX}${tokenHash}`, {
+      accountId,
+      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    });
+    return status('connected', sessionToken);
+  }
+
+  async updateSettings(request, accountId) {
+    const body = await readJson(request);
+    const current = await this.readSettings(accountId);
+    const timeZone = typeof body.timeZone === 'string' ? body.timeZone : current.timeZone;
+    try {
+      new Intl.DateTimeFormat('en', { timeZone });
+    } catch {
+      return jsonResponse(400, { error: 'Choose a valid IANA timezone.' });
+    }
+    if (!validTime(body.time))
+      return jsonResponse(400, { error: 'Choose a time on a 15-minute boundary.' });
+    if (
+      typeof body.prompt !== 'string' ||
+      !body.prompt.trim() ||
+      body.prompt.length > MAX_PROMPT_CHARS
+    ) {
+      return jsonResponse(400, {
+        error: `Prompt must contain 1 to ${MAX_PROMPT_CHARS} characters.`,
+      });
+    }
+    let imageUrls;
+    try {
+      imageUrls = normalizeImageUrls(body.imageUrls);
+    } catch (error) {
+      return jsonResponse(400, { error: error.message });
+    }
+    const enabled = body.enabled === true;
+    if (enabled && !current.connected)
+      return jsonResponse(400, { error: 'Connect Instagram before enabling scheduled posts.' });
+    if (enabled && imageUrls.length < 2) {
+      return jsonResponse(400, {
+        error: 'Add at least two image URLs before enabling daily scheduled posts.',
+      });
+    }
+    const updated = {
+      ...current,
+      imageUrls,
+      time: body.time,
+      timeZone,
+      prompt: body.prompt.trim(),
+      enabled,
+    };
+    await this.saveSettings(accountId, updated);
+    return jsonResponse(200, publicSettings(updated));
+  }
+
+  async preview(request) {
+    const body = await readJson(request);
+    let imageUrl;
+    try {
+      imageUrl = normalizeImageUrls([body.imageUrl])[0];
+    } catch (error) {
+      return jsonResponse(400, { error: error.message });
+    }
+    const prompt = body.prompt;
+    try {
+      return jsonResponse(200, { caption: await generateCaption(this.env, prompt, imageUrl) });
+    } catch (error) {
+      if (error instanceof TypeError) return jsonResponse(400, { error: error.message });
+      throw error;
+    }
+  }
+
+  async publishNow(request, accountId) {
+    const body = await readJson(request);
+    let imageUrl;
+    let caption;
+    try {
+      imageUrl = normalizeImageUrls([body.imageUrl])[0];
+      caption = validateCaption(body.caption);
+    } catch (error) {
+      return jsonResponse(400, { error: error.message });
+    }
+    const settings = await this.readSettings(accountId);
+    if (!settings.connected || !settings.instagramUserId) {
+      return jsonResponse(400, { error: 'Connect the Instagram account before publishing.' });
+    }
+    const token = await accessTokenFor(settings, this.env, (value) => this.saveSettings(accountId, value));
+    const mediaId = await publishImage(
+      this.env,
+      token,
+      settings.instagramUserId,
+      imageUrl,
+      caption,
+    );
+    settings.lastStatus = 'published';
+    settings.lastMessage = 'Image post published successfully.';
+    settings.lastMediaId = mediaId;
+    await this.saveSettings(accountId, settings);
+    return jsonResponse(200, { mediaId, settings: publicSettings(settings) });
+  }
+
+  async disconnect(accountId) {
+    const settings = { ...defaultSettings() };
+    await this.saveSettings(accountId, settings);
+    const sessions = await this.ctx.storage.list({ prefix: SESSION_PREFIX });
+    for (const [key, value] of sessions) {
+      if (value.accountId === accountId) await this.ctx.storage.delete(key);
+    }
+    return jsonResponse(200, publicSettings(settings));
+  }
+
+  async runScheduled() {
+    const tenants = await this.ctx.storage.list({ prefix: SETTINGS_PREFIX });
+    for (const [key, storedSettings] of tenants) {
+      const accountId = key.slice(SETTINGS_PREFIX.length);
+      await this.runScheduledForAccount(accountId, {
+        ...defaultSettings(),
+        ...storedSettings,
+      });
+    }
+  }
+
+  async runScheduledForAccount(accountId, settings) {
+    if (!settings.enabled || !settings.connected || !settings.instagramUserId) return;
+    const now = localDateAndTime(new Date(), settings.timeZone);
+    if (now.time !== settings.time || settings.lastAttemptDate === now.date) return;
+    if (!settings.imageUrls.length) return;
+
+    const imageUrl = settings.imageUrls[dayIndex(now.date) % settings.imageUrls.length];
+    settings.lastAttemptDate = now.date;
+    settings.lastStatus = 'publishing';
+    settings.lastMessage = 'Scheduled post is being sent to Instagram.';
+    await this.saveSettings(accountId, settings);
+    try {
+      const caption = await generateCaption(this.env, settings.prompt, imageUrl);
+      const token = await accessTokenFor(settings, this.env, (value) =>
+        this.saveSettings(accountId, value),
+      );
+      const mediaId = await publishImage(
+        this.env,
+        token,
+        settings.instagramUserId,
+        imageUrl,
+        caption,
+      );
+      settings.lastStatus = 'published';
+      settings.lastMessage = 'Scheduled image post published successfully.';
+      settings.lastMediaId = mediaId;
+    } catch (error) {
+      settings.lastStatus = 'failed';
+      settings.lastMessage =
+        error instanceof Error ? error.message : 'Scheduled Instagram post failed.';
+      console.error('Scheduled Instagram post failed.', error);
+    }
+    await this.saveSettings(accountId, settings);
+  }
+}

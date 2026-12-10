@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "eco-instagram-automation",
+  "main": "api/instagram-automation-worker.mjs",
+  "compatibility_date": "2026-11-26",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+  },
+  "ai": {
+    "binding": "AI",
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "INSTAGRAM_STORE",
+        "class_name": "InstagramAutomationStore",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["InstagramAutomationStore"],
+    },
+  ],
+  "triggers": {
+    "crons": ["*/15 * * * *"],
+  },
+  "vars": {
+    "FRONTEND_URL": "https://simoouahbi.github.io",
+    "INSTAGRAM_GRAPH_API_VERSION": "v24.0",
+    "ALLOWED_ORIGINS": "https://simoouahbi.github.io,http://localhost:5173,http://127.0.0.1:5173",
+  },
+}
