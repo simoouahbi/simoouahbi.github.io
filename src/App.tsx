@@ -208,8 +208,6 @@ function HomePage() {
             <a className="secondary-button hero-cta" href={PROFILE_URL} target="_blank" rel="noreferrer"><Github size={16} /> GitHub profile <ArrowUpRight size={15} /></a>
             <a className="secondary-button hero-cta" href="/about.html"><Info size={16} /> About <ArrowUpRight size={15} /></a>
             <a className="secondary-button hero-cta" href="/music.html"><AudioLines size={16} /> Music <ArrowUpRight size={15} /></a>
-            <a className="secondary-button hero-cta" href="/instagram-automation.html"><Instagram size={16} /> Instagram Agent <ArrowUpRight size={15} /></a>
-            <a className="secondary-button hero-cta" href="/reddit-automation.html"><MessageCircle size={16} /> Reddit Agent <ArrowUpRight size={15} /></a>
           </div>
            <SocialFollowWidget />
           <p className="hero-caption">Personal portfolio · creative projects · stories in progress</p>
