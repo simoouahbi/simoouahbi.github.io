@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   ExternalLink,
   Instagram,
@@ -205,9 +206,11 @@ export default function RedditAutomationPage() {
   return (
     <main id="main" className="page-main social-agent-page reddit-automation-page" tabIndex={-1}>
       <nav className="social-provider-switch" aria-label="Social agents">
-        <a href="/instagram-automation.html"><Instagram size={16} /> Instagram Agent</a>
         <a className="active" href="/reddit-automation.html" aria-current="page"><MessageCircle size={16} /> Reddit Agent</a>
       </nav>
+      <a className="instagram-back-link" href="/">
+        <ArrowLeft size={16} /> Back to ECO
+      </a>
       <header className="social-agent-heading">
         <span className="eyebrow">ECO · REDDIT CONNECTOR</span>
         <h1><span className="gradient-text">Reddit Agent</span></h1>
