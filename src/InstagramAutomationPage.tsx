@@ -288,7 +288,6 @@ export default function InstagramAutomationPage() {
     <main id="main" className="page-main instagram-automation-page social-agent-page" tabIndex={-1}>
       <nav className="social-provider-switch" aria-label="Social agents">
         <a className="active" href="/instagram-automation.html" aria-current="page"><Instagram size={16} /> Instagram Agent</a>
-        <a href="/reddit-automation.html"><MessageCircle size={16} /> Reddit Agent</a>
       </nav>
       <a className="instagram-back-link" href="/">
         <ArrowLeft size={16} /> Back to ECO
