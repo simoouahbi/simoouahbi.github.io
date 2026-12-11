@@ -29,7 +29,8 @@
   },
   "vars": {
     "FRONTEND_URL": "https://simoouahbi.github.io",
-    "INSTAGRAM_GRAPH_API_VERSION": "v24.0",
+    "INSTAGRAM_CONFIG_ID": "910638888762061",
+    "INSTAGRAM_GRAPH_API_VERSION": "v27.0",
     "ALLOWED_ORIGINS": "https://simoouahbi.github.io,http://localhost:5173,http://127.0.0.1:5173",
   },
 }
