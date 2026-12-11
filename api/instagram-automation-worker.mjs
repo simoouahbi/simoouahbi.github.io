@@ -536,10 +536,15 @@ export class InstagramAutomationStore {
     tokenUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
     tokenUrl.searchParams.set('client_secret', this.env.INSTAGRAM_CLIENT_SECRET);
     tokenUrl.searchParams.set('code', code);
+    tokenUrl.searchParams.set('redirect_uri', storedState.redirectUri);
     const tokenResponse = await fetch(tokenUrl);
     const tokenPayload = await tokenResponse.json();
     if (!tokenResponse.ok || typeof tokenPayload.access_token !== 'string') {
-      console.error('Instagram OAuth token exchange failed.', tokenResponse.status);
+      console.error(
+        'Instagram OAuth token exchange failed.',
+        tokenResponse.status,
+        tokenPayload?.error?.message ?? tokenPayload?.error?.type ?? 'Unknown Meta error',
+      );
       return status('token_exchange_failed');
     }
 

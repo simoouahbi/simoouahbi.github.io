@@ -158,6 +158,10 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
     const url = new URL(String(input));
     if (url.pathname === '/v27.0/oauth/access_token') {
       const accountNumber = url.searchParams.get('code').endsWith('one') ? 'one' : 'two';
+      assert.equal(
+        url.searchParams.get('redirect_uri'),
+        'https://worker.example/oauth/callback',
+      );
       return Response.json({ access_token: `bisu-token-${accountNumber}` });
     }
     if (url.pathname === '/v27.0/me') {
@@ -288,8 +292,13 @@ test('manual publishing uses the authorized token and does not expose it in stat
   const graphCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.pathname === '/v27.0/oauth/access_token')
+    if (url.pathname === '/v27.0/oauth/access_token') {
+      assert.equal(
+        url.searchParams.get('redirect_uri'),
+        'https://worker.example/oauth/callback',
+      );
       return Response.json({ access_token: 'bisu-token' });
+    }
     if (url.pathname === '/v27.0/me')
       return Response.json({ client_business_id: 'business-42' });
     if (url.pathname === '/v27.0/me/assigned_instagram_accounts')
