@@ -237,6 +237,18 @@ function ConfiguredMusicPlayer() {
   const [useNativePlayback, setUseNativePlayback] = useState(false);
   const [isShuffleEnabled, setIsShuffleEnabled] = useState(() => readEcoCookie(ECO_STORAGE_KEYS.cookieMusicShuffle) === 'true');
   const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const closeLibraryFromMainContent = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('main')) {
+        setIsOpen(false);
+      }
+    };
+
+    document.addEventListener('click', closeLibraryFromMainContent);
+    return () => document.removeEventListener('click', closeLibraryFromMainContent);
+  }, [isOpen]);
   const [activeLibraryTab, setActiveLibraryTab] = useState<'playlist' | 'add' | 'share'>('playlist');
   const [message, setMessage] = useState('');
   const [urlTitle, setUrlTitle] = useState('');
