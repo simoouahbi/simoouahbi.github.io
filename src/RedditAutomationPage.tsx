@@ -28,6 +28,7 @@ type Settings = {
 
 type Draft = { title: string; selftext: string };
 
+const SITE_BASE_URL = import.meta.env.BASE_URL;
 const API_URL =
   import.meta.env.VITE_REDDIT_WORKER_URL?.trim().replace(/\/+$/, '') ||
   'https://eco-reddit-automation.simoouahbi-483.workers.dev';
@@ -114,7 +115,7 @@ export default function RedditAutomationPage() {
     setError('');
     try {
       const result = await apiRequest<{ authorizationUrl: string }>(
-        '/api/reddit/oauth/start',
+        `/api/reddit/oauth/start?return_path=${encodeURIComponent(window.location.pathname)}`,
         '',
         { method: 'POST' },
       );
@@ -209,10 +210,10 @@ export default function RedditAutomationPage() {
   return (
     <main id="main" className="page-main social-agent-page reddit-automation-page" tabIndex={-1}>
       <nav className="social-provider-switch" aria-label="Social agents">
-        <a href="/instagram-automation.html"><Instagram size={16} /> Instagram Agent</a>
-        <a className="active" href="/reddit-automation.html" aria-current="page"><MessageCircle size={16} /> Reddit Agent</a>
+        <a href={`${SITE_BASE_URL}instagram-automation.html`}><Instagram size={16} /> Instagram Agent</a>
+        <a className="active" href={`${SITE_BASE_URL}reddit-automation.html`} aria-current="page"><MessageCircle size={16} /> Reddit Agent</a>
       </nav>
-      <a className="instagram-back-link" href="/">
+      <a className="instagram-back-link" href={SITE_BASE_URL}>
         <ArrowLeft size={16} /> Back to ECO
       </a>
       <header className="social-agent-heading">

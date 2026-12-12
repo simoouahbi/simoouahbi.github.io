@@ -32,6 +32,7 @@ type Settings = {
 
 type Draft = { imageUrl: string; caption: string };
 
+const SITE_BASE_URL = import.meta.env.BASE_URL;
 const API_URL =
   import.meta.env.VITE_INSTAGRAM_WORKER_URL?.trim().replace(/\/+$/, '') ||
   'https://eco-instagram-automation.simoouahbi-483.workers.dev';
@@ -154,7 +155,7 @@ export default function InstagramAutomationPage() {
     setError('');
     try {
       const result = await apiRequest<{ authorizationUrl: string }>(
-        '/api/instagram/oauth/start',
+        `/api/instagram/oauth/start?return_path=${encodeURIComponent(window.location.pathname)}`,
         '',
         { method: 'POST' },
       );
@@ -290,10 +291,10 @@ export default function InstagramAutomationPage() {
   return (
     <main id="main" className="page-main instagram-automation-page social-agent-page" tabIndex={-1}>
       <nav className="social-provider-switch" aria-label="Social agents">
-        <a className="active" href="/instagram-automation.html" aria-current="page"><Instagram size={16} /> Instagram Agent</a>
-        <a href="/reddit-automation.html"><MessageCircle size={16} /> Reddit Agent</a>
+        <a className="active" href={`${SITE_BASE_URL}instagram-automation.html`} aria-current="page"><Instagram size={16} /> Instagram Agent</a>
+        <a href={`${SITE_BASE_URL}reddit-automation.html`}><MessageCircle size={16} /> Reddit Agent</a>
       </nav>
-      <a className="instagram-back-link" href="/">
+      <a className="instagram-back-link" href={SITE_BASE_URL}>
         <ArrowLeft size={16} /> Back to ECO
       </a>
       <header className="instagram-hero">

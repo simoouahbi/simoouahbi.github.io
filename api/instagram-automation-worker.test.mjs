@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import worker, { InstagramAutomationStore } from './instagram-automation-worker.mjs';
 
 const origin = 'https://simoouahbi.github.io';
-const secondaryOrigin = 'https://0661619230.github.io';
+const secondaryOrigin = 'https://simoouahbighalinoa.github.io';
 const ownerSessionToken = 'test-instagram-owner-session';
 const encryptionKey = Buffer.alloc(32, 9).toString('base64');
 
@@ -173,6 +173,42 @@ test('OAuth stores and returns to the allowlisted site that started the connecti
   const destination = new URL(callback.headers.get('Location'));
   assert.equal(destination.origin, secondaryOrigin);
   assert.equal(destination.pathname, '/instagram-automation.html');
+});
+
+test('OAuth preserves the project-site path for a shared Pages origin', async () => {
+  const { env, ctx } = createEnvironment();
+  const returnPath = '/0661619230.github.io/instagram-automation.html';
+  const response = await worker.fetch(
+    apiRequest(`/api/instagram/oauth/start?return_path=${encodeURIComponent(returnPath)}`, {
+      method: 'POST',
+      token: null,
+      headers: { Origin: secondaryOrigin },
+    }),
+    env,
+  );
+  assert.equal(response.status, 200);
+  const authorization = new URL((await response.json()).authorizationUrl);
+  const state = authorization.searchParams.get('state');
+  assert.equal((await ctx.storage.get(`oauth-state:${state}`)).returnPath, returnPath);
+
+  const callback = await new InstagramAutomationStore(ctx, env).fetch(
+    new Request(`https://instagram-automation-store/oauth/callback?state=${state}&error=access_denied`),
+  );
+  const destination = new URL(callback.headers.get('Location'));
+  assert.equal(destination.origin, secondaryOrigin);
+  assert.equal(destination.pathname, returnPath);
+});
+
+test('OAuth rejects return paths that do not point to the Instagram Agent page', async () => {
+  const { env } = createEnvironment();
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/oauth/start?return_path=%2F%2Fevil.example%2F', {
+      method: 'POST',
+      token: null,
+    }),
+    env,
+  );
+  assert.equal(response.status, 400);
 });
 
 test('OAuth sessions and settings are isolated for each authorized Instagram account', async () => {

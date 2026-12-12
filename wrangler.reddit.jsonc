@@ -29,6 +29,6 @@
   },
   "vars": {
     "FRONTEND_URL": "https://simoouahbi.github.io",
-    "ALLOWED_ORIGINS": "https://0661619230.github.io,https://adaligo.github.io,https://adamghaliouahbi.github.io,https://brandysocialsae.github.io,https://khadijachahmoud.github.io,https://khadijadaughter.github.io,https://khadijason.github.io,https://marociasong.github.io,https://noaouahbi.github.io,https://simoouahbi.github.io,https://simoouahbighalinoa.github.io,http://localhost:5173,http://127.0.0.1:5173",
+    "ALLOWED_ORIGINS": "https://adaligo.github.io,https://adamghaliouahbi.github.io,https://brandysocialsae.github.io,https://khadijachahmoud.github.io,https://khadijadaughter.github.io,https://khadijason.github.io,https://marociasong.github.io,https://noaouahbi.github.io,https://simoouahbi.github.io,https://simoouahbighalinoa.github.io,http://localhost:5173,http://127.0.0.1:5173",
   },
 }

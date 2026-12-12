@@ -6,7 +6,7 @@ Publishing uses Meta's official Instagram API with Unified Login. It supports sc
 
 ## One provider app for all repository sites
 
-Each account repository serves its own Instagram dashboard at `/instagram-automation.html`. All dashboards use the shared `eco-instagram-automation` Worker and one Meta app; the Worker allowlists the 11 site origins and returns OAuth sessions to the site that started the connection. The repositories do not need separate Meta apps or Instagram app credentials:
+Each account repository serves its own Instagram dashboard at `/instagram-automation.html`. All 11 site deployments use the shared `eco-instagram-automation` Worker and one Meta app; they have 10 distinct origins because the `0661619230.github.io` project site is hosted under the `simoouahbighalinoa.github.io/0661619230.github.io/` path. The Worker returns OAuth sessions to the site that started the connection. The repositories do not need separate Meta apps or Instagram app credentials:
 
 - Use **one Meta Business app** for the central `eco-instagram-automation` Worker.
 - Every repository account can authorize its own Instagram Professional account through that same app.
