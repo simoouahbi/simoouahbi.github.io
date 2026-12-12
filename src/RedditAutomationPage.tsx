@@ -10,6 +10,7 @@ import {
   Save,
   Sparkles,
 } from 'lucide-react';
+import './SocialAgentPages.css';
 
 type Settings = {
   connected: boolean;
@@ -27,7 +28,9 @@ type Settings = {
 
 type Draft = { title: string; selftext: string };
 
-const API_URL = import.meta.env.VITE_REDDIT_WORKER_URL?.trim().replace(/\/+$/, '') ?? '';
+const API_URL =
+  import.meta.env.VITE_REDDIT_WORKER_URL?.trim().replace(/\/+$/, '') ||
+  'https://eco-reddit-automation.simoouahbi-483.workers.dev';
 const SESSION_STORAGE = 'eco-reddit-session-v1';
 const EMPTY_SETTINGS: Settings = {
   connected: false,
@@ -206,6 +209,7 @@ export default function RedditAutomationPage() {
   return (
     <main id="main" className="page-main social-agent-page reddit-automation-page" tabIndex={-1}>
       <nav className="social-provider-switch" aria-label="Social agents">
+        <a href="/instagram-automation.html"><Instagram size={16} /> Instagram Agent</a>
         <a className="active" href="/reddit-automation.html" aria-current="page"><MessageCircle size={16} /> Reddit Agent</a>
       </nav>
       <a className="instagram-back-link" href="/">

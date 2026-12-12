@@ -1,19 +1,19 @@
 # Reddit automation setup
 
-The GitHub Pages dashboard is static. OAuth, encrypted refresh-token storage, AI draft generation, posting, and the daily scheduler run in a dedicated Cloudflare Worker. Reddit and Instagram use separate Workers, app credentials, Durable Objects, encryption keys, and per-account settings.
+Each account repository serves its own Reddit dashboard at `/reddit-automation.html`. OAuth, encrypted refresh-token storage, AI draft generation, posting, and the daily scheduler run in the shared `eco-reddit-automation` Cloudflare Worker. Reddit and Instagram use separate Workers, app credentials, Durable Objects, encryption keys, and per-account settings.
 
 Each user connects their own Reddit account. Their settings and encrypted refresh token are keyed to the authenticated Reddit username; disconnecting one account does not affect another. The dashboard can generate a draft, let the user edit it, and publish only after an explicit confirmation. Daily publishing is separately opt-in.
 
 ## One provider app for all repository sites
 
-The GitHub Pages repositories are frontends that link to this central dashboard. They do not each need a separate Reddit developer app or a separate Reddit client ID/secret:
+All 11 account sites use the same Reddit Worker and developer app; the Worker allowlists their origins and returns OAuth sessions to the site that started the connection. They do not each need a separate Reddit developer app or Reddit client ID/secret:
 
 - Use **one Reddit web app** for the central `eco-reddit-automation` Worker.
 - Every repository account can authorize its own Reddit username through that same app.
 - The Worker keeps settings and encrypted refresh tokens isolated by authenticated Reddit username.
 - Keep `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, and `REDDIT_ENCRYPTION_KEY` only in the central Worker secrets.
 
-Creating a separate Worker, callback URL, and Reddit app for every GitHub repository would duplicate credentials and make account isolation harder. Use one app per provider unless a repository intentionally needs a separate provider deployment.
+Creating a separate Worker, callback URL, and Reddit app for every GitHub repository would duplicate credentials and make account isolation harder. Add any new site origin to `ALLOWED_ORIGINS` in `wrangler.reddit.jsonc` before deploying the Worker.
 
 ## Requirements
 
@@ -71,16 +71,16 @@ Keep all three values private. Never place them in GitHub Pages, source code, or
 
 ## 3. Configure GitHub Pages
 
-Set this GitHub Actions variable in the `simoouahbi/simoouahbi.github.io` repository:
+The page uses the shared Worker URL by default. To override it, set this GitHub Actions variable in a Pages repository:
 
 | Name | Value |
 | --- | --- |
 | `VITE_REDDIT_WORKER_URL` | `https://eco-reddit-automation.simoouahbi-483.workers.dev` |
 
-Use the actual Worker URL shown by Wrangler if your account uses a different Workers subdomain, and update the Reddit app's redirect URI to match. Rebuild Pages after configuring the variable. The dashboard is:
+Use the actual Worker URL shown by Wrangler if your account uses a different Workers subdomain, and update the Reddit app's redirect URI to match. Rebuild Pages after changing the variable. The local dashboard path is:
 
 ```text
-https://simoouahbi.github.io/reddit-automation.html
+https://<account>.github.io/reddit-automation.html
 ```
 
 ## 4. Connect and use
