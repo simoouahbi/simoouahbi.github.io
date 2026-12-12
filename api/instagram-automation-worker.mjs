@@ -272,14 +272,22 @@ function callbackUrl(workerOrigin) {
   return new URL('/oauth/callback', base).toString();
 }
 
-function frontendReturnUrl(env, status, sessionToken, returnOrigin) {
+function frontendReturnPath(value) {
+  if (value === null) return '/instagram-automation.html';
+  return [
+    '/instagram-automation.html',
+    '/0661619230.github.io/instagram-automation.html',
+  ].includes(value) ? value : null;
+}
+
+function frontendReturnUrl(env, status, sessionToken, returnOrigin, returnPath) {
   const defaultOrigin = new URL(env.FRONTEND_URL ?? 'https://simoouahbi.github.io').origin;
   const frontendOrigin =
     typeof returnOrigin === 'string' && configuredOrigins(env).has(returnOrigin.toLowerCase())
       ? returnOrigin
       : defaultOrigin;
   const frontend = new URL(frontendOrigin);
-  const result = new URL('/instagram-automation.html', frontend);
+  const result = new URL(frontendReturnPath(returnPath) ?? '/instagram-automation.html', frontend);
   result.searchParams.set('instagram', status);
   if (sessionToken)
     result.hash = new URLSearchParams({ 'instagram-session': sessionToken }).toString();
@@ -503,13 +511,18 @@ export class InstagramAutomationStore {
           'Set INSTAGRAM_CLIENT_ID, INSTAGRAM_CLIENT_SECRET, and INSTAGRAM_CONFIG_ID on the Worker first.',
       });
     }
+    const requestUrl = new URL(request.url);
     const returnOrigin = request.headers.get('Origin')?.toLowerCase();
     if (!returnOrigin || !configuredOrigins(this.env).has(returnOrigin)) {
       return jsonResponse(403, { error: 'A configured website origin is required.' });
     }
+    const returnPath = frontendReturnPath(requestUrl.searchParams.get('return_path'));
+    if (!returnPath) {
+      return jsonResponse(400, { error: 'Return path must point to the Instagram Agent page.' });
+    }
     let redirectUri;
     try {
-      redirectUri = callbackUrl(new URL(request.url).searchParams.get('_worker_origin'));
+      redirectUri = callbackUrl(requestUrl.searchParams.get('_worker_origin'));
     } catch (error) {
       return jsonResponse(503, { error: error.message });
     }
@@ -518,6 +531,7 @@ export class InstagramAutomationStore {
       expiresAt: Date.now() + 10 * 60 * 1000,
       redirectUri,
       returnOrigin,
+      returnPath,
     });
     const authorizationUrl = new URL('https://www.facebook.com/dialog/oauth');
     authorizationUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
@@ -535,7 +549,13 @@ export class InstagramAutomationStore {
     const state = url.searchParams.get('state');
     const storedState = state ? await this.ctx.storage.get(`oauth-state:${state}`) : undefined;
     const status = (value, sessionToken) =>
-      Response.redirect(frontendReturnUrl(this.env, value, sessionToken, storedState?.returnOrigin), 302);
+      Response.redirect(frontendReturnUrl(
+        this.env,
+        value,
+        sessionToken,
+        storedState?.returnOrigin,
+        storedState?.returnPath,
+      ), 302);
     if (state) await this.ctx.storage.delete(`oauth-state:${state}`);
     if (url.searchParams.has('error') || !state) return status('authorization_cancelled');
     if (!storedState || storedState.expiresAt < Date.now()) return status('invalid_state');

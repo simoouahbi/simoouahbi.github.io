@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import worker, { RedditAutomationStore } from './reddit-automation-worker.mjs';
 
 const origin = 'https://simoouahbi.github.io';
-const secondaryOrigin = 'https://0661619230.github.io';
+const secondaryOrigin = 'https://simoouahbighalinoa.github.io';
 const sessionToken = 'test-reddit-session';
 const encryptionKey = Buffer.alloc(32, 7).toString('base64');
 
@@ -163,6 +163,41 @@ test('OAuth stores and returns to the allowlisted site that started the connecti
   const destination = new URL(callback.headers.get('Location'));
   assert.equal(destination.origin, secondaryOrigin);
   assert.equal(destination.pathname, '/reddit-automation.html');
+});
+
+test('OAuth preserves the project-site path for a shared Pages origin', async () => {
+  const { env, ctx } = createEnvironment();
+  const returnPath = '/0661619230.github.io/reddit-automation.html';
+  const response = await worker.fetch(apiRequest(
+    `/api/reddit/oauth/start?return_path=${encodeURIComponent(returnPath)}`,
+    {
+      method: 'POST',
+      token: null,
+      headers: { Origin: secondaryOrigin },
+    },
+  ), env);
+  assert.equal(response.status, 200);
+  const authorization = new URL((await response.json()).authorizationUrl);
+  const state = authorization.searchParams.get('state');
+  assert.equal((await ctx.storage.get(`oauth-state:${state}`)).returnPath, returnPath);
+
+  const callback = await new RedditAutomationStore(ctx, env).fetch(new Request(
+    `https://reddit-automation-store/oauth/callback?state=${state}&error=access_denied`,
+  ));
+  const destination = new URL(callback.headers.get('Location'));
+  assert.equal(destination.origin, secondaryOrigin);
+  assert.equal(destination.pathname, returnPath);
+});
+
+test('OAuth rejects return paths that do not point to the Reddit Agent page', async () => {
+  const { env } = createEnvironment();
+  for (const returnPath of ['//evil.example/', '/other/reddit-automation.html']) {
+    const response = await worker.fetch(apiRequest(
+      `/api/reddit/oauth/start?return_path=${encodeURIComponent(returnPath)}`,
+      { method: 'POST', token: null },
+    ), env);
+    assert.equal(response.status, 400);
+  }
 });
 
 test('OAuth sessions, settings, and disconnects are isolated per Reddit account', async () => {

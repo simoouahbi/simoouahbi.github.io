@@ -6,7 +6,7 @@ Each user connects their own Reddit account. Their settings and encrypted refres
 
 ## One provider app for all repository sites
 
-All 11 account sites use the same Reddit Worker and developer app; the Worker allowlists their origins and returns OAuth sessions to the site that started the connection. They do not each need a separate Reddit developer app or Reddit client ID/secret:
+All 11 site deployments use the same Reddit Worker and developer app. They have 10 distinct origins because the `0661619230.github.io` project site is hosted under the `simoouahbighalinoa.github.io/0661619230.github.io/` path. The Worker returns OAuth sessions to the site that started the connection. They do not each need a separate Reddit developer app or Reddit client ID/secret:
 
 - Use **one Reddit web app** for the central `eco-reddit-automation` Worker.
 - Every repository account can authorize its own Reddit username through that same app.
