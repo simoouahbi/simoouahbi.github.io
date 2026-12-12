@@ -308,13 +308,10 @@ function callbackUrl(workerOrigin) {
 
 function frontendReturnPath(value) {
   if (value === null) return '/reddit-automation.html';
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return null;
-  const segments = value.slice(1).split('/');
-  if (
-    segments.at(-1) !== 'reddit-automation.html' ||
-    segments.some((segment) => !/^[A-Za-z0-9][A-Za-z0-9._~-]*$/.test(segment))
-  ) return null;
-  return value;
+  return [
+    '/reddit-automation.html',
+    '/0661619230.github.io/reddit-automation.html',
+  ].includes(value) ? value : null;
 }
 
 function frontendReturnUrl(env, status, sessionToken, returnOrigin, returnPath) {

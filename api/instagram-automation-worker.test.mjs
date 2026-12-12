@@ -201,14 +201,16 @@ test('OAuth preserves the project-site path for a shared Pages origin', async ()
 
 test('OAuth rejects return paths that do not point to the Instagram Agent page', async () => {
   const { env } = createEnvironment();
-  const response = await worker.fetch(
-    apiRequest('/api/instagram/oauth/start?return_path=%2F%2Fevil.example%2F', {
-      method: 'POST',
-      token: null,
-    }),
-    env,
-  );
-  assert.equal(response.status, 400);
+  for (const returnPath of ['//evil.example/', '/other/instagram-automation.html']) {
+    const response = await worker.fetch(
+      apiRequest(`/api/instagram/oauth/start?return_path=${encodeURIComponent(returnPath)}`, {
+        method: 'POST',
+        token: null,
+      }),
+      env,
+    );
+    assert.equal(response.status, 400);
+  }
 });
 
 test('OAuth sessions and settings are isolated for each authorized Instagram account', async () => {
