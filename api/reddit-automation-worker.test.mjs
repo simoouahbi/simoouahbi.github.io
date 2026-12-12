@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import worker, { RedditAutomationStore } from './reddit-automation-worker.mjs';
 
 const origin = 'https://simoouahbi.github.io';
+const secondaryOrigin = 'https://0661619230.github.io';
 const sessionToken = 'test-reddit-session';
 const encryptionKey = Buffer.alloc(32, 7).toString('base64');
 
@@ -37,7 +38,7 @@ class MemoryStorage {
 function createEnvironment(overrides = {}) {
   const ctx = { storage: new MemoryStorage() };
   const env = {
-    ALLOWED_ORIGINS: origin,
+    ALLOWED_ORIGINS: `${origin},${secondaryOrigin}`,
     FRONTEND_URL: origin,
     REDDIT_CLIENT_ID: 'test-reddit-app-id',
     REDDIT_CLIENT_SECRET: 'test-reddit-app-secret',
@@ -75,10 +76,11 @@ async function grantSession(ctx, token = sessionToken, accountId = 'reddit-one')
   });
 }
 
-function oauthState(ctx, state) {
+function oauthState(ctx, state, returnOrigin = origin) {
   return ctx.storage.put(`oauth-state:${state}`, {
     expiresAt: Date.now() + 60_000,
     redirectUri: 'https://worker.example/oauth/callback',
+    returnOrigin,
   });
 }
 
@@ -87,6 +89,7 @@ function sessionFromRedirect(response) {
   return {
     status: redirect.searchParams.get('reddit'),
     session: new URLSearchParams(redirect.hash.slice(1)).get('reddit-session'),
+    origin: redirect.origin,
   };
 }
 
@@ -141,9 +144,30 @@ test('OAuth start returns a state-bound URL with identity and submit scopes', as
   assert.ok(await ctx.storage.get(`oauth-state:${authorization.searchParams.get('state')}`));
 });
 
+test('OAuth stores and returns to the allowlisted site that started the connection', async () => {
+  const { env, ctx } = createEnvironment();
+  const response = await worker.fetch(apiRequest('/api/reddit/oauth/start', {
+    method: 'POST',
+    token: null,
+    headers: { Origin: secondaryOrigin },
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), secondaryOrigin);
+  const authorization = new URL((await response.json()).authorizationUrl);
+  const state = authorization.searchParams.get('state');
+  assert.equal((await ctx.storage.get(`oauth-state:${state}`)).returnOrigin, secondaryOrigin);
+
+  const callback = await new RedditAutomationStore(ctx, env).fetch(new Request(
+    `https://reddit-automation-store/oauth/callback?state=${state}&error=access_denied`,
+  ));
+  const destination = new URL(callback.headers.get('Location'));
+  assert.equal(destination.origin, secondaryOrigin);
+  assert.equal(destination.pathname, '/reddit-automation.html');
+});
+
 test('OAuth sessions, settings, and disconnects are isolated per Reddit account', async () => {
   const { env, ctx } = createEnvironment();
-  await oauthState(ctx, 'reddit-one-state');
+  await oauthState(ctx, 'reddit-one-state', secondaryOrigin);
   await oauthState(ctx, 'reddit-two-state');
   const originalFetch = globalThis.fetch;
   const publishedCalls = [];
@@ -184,6 +208,7 @@ test('OAuth sessions, settings, and disconnects are isolated per Reddit account'
     )));
     assert.equal(first.status, 'connected');
     assert.equal(second.status, 'connected');
+    assert.equal(first.origin, secondaryOrigin);
     assert.ok(first.session);
     assert.ok(second.session);
     assert.notEqual(first.session, second.session);

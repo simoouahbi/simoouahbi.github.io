@@ -6,14 +6,14 @@ Publishing uses Meta's official Instagram API with Unified Login. It supports sc
 
 ## One provider app for all repository sites
 
-The GitHub Pages repositories are frontends that link to this central dashboard. They do not each need a separate Meta app or separate Instagram app credentials:
+Each account repository serves its own Instagram dashboard at `/instagram-automation.html`. All dashboards use the shared `eco-instagram-automation` Worker and one Meta app; the Worker allowlists the 11 site origins and returns OAuth sessions to the site that started the connection. The repositories do not need separate Meta apps or Instagram app credentials:
 
 - Use **one Meta Business app** for the central `eco-instagram-automation` Worker.
 - Every repository account can authorize its own Instagram Professional account through that same app.
 - The Worker keeps settings and encrypted tokens isolated by Instagram user ID.
 - Keep `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET`, and `INSTAGRAM_ENCRYPTION_KEY` only in the central Worker secrets.
 
-Creating a separate Worker, callback URL, and Meta app for every GitHub repository would duplicate credentials and make account isolation harder. Use one app per provider unless a repository intentionally needs a separate provider deployment.
+Creating a separate Worker, callback URL, and Meta app for every GitHub repository would duplicate credentials and make account isolation harder. Add any new site origin to `ALLOWED_ORIGINS` in `wrangler.instagram.jsonc` before deploying the Worker.
 
 ## Requirements
 
@@ -76,16 +76,16 @@ Keep all three values private. Do not put them in GitHub, the Pages build, sourc
 
 ## 3. Configure GitHub Pages
 
-In the `simoouahbi/simoouahbi.github.io` repository, set this GitHub Actions **variable**:
+The page uses the shared Worker URL by default. To override it, set this GitHub Actions **variable** in a Pages repository:
 
 | Name                        | Value                                                         |
 | --------------------------- | ------------------------------------------------------------- |
 | `VITE_INSTAGRAM_WORKER_URL` | `https://eco-instagram-automation.simoouahbi-483.workers.dev` |
 
-This is a public service URL, not a credential. Rebuild/deploy Pages after setting it. The dashboard is at:
+This is a public service URL, not a credential. Rebuild/deploy Pages after changing it. The local dashboard path is:
 
 ```text
-https://simoouahbi.github.io/instagram-automation.html
+https://<account>.github.io/instagram-automation.html
 ```
 
 ## 4. Connect and use the dashboard

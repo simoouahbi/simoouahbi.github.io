@@ -14,6 +14,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
+import './SocialAgentPages.css';
 
 type Settings = {
   connected: boolean;
@@ -31,7 +32,9 @@ type Settings = {
 
 type Draft = { imageUrl: string; caption: string };
 
-const API_URL = import.meta.env.VITE_INSTAGRAM_WORKER_URL?.trim().replace(/\/+$/, '') ?? '';
+const API_URL =
+  import.meta.env.VITE_INSTAGRAM_WORKER_URL?.trim().replace(/\/+$/, '') ||
+  'https://eco-instagram-automation.simoouahbi-483.workers.dev';
 const SESSION_STORAGE = 'eco-instagram-session-v1';
 
 function publicImageHref(value: string): string | null {
@@ -288,6 +291,7 @@ export default function InstagramAutomationPage() {
     <main id="main" className="page-main instagram-automation-page social-agent-page" tabIndex={-1}>
       <nav className="social-provider-switch" aria-label="Social agents">
         <a className="active" href="/instagram-automation.html" aria-current="page"><Instagram size={16} /> Instagram Agent</a>
+        <a href="/reddit-automation.html"><MessageCircle size={16} /> Reddit Agent</a>
       </nav>
       <a className="instagram-back-link" href="/">
         <ArrowLeft size={16} /> Back to ECO

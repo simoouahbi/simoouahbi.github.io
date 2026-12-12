@@ -272,8 +272,13 @@ function callbackUrl(workerOrigin) {
   return new URL('/oauth/callback', base).toString();
 }
 
-function frontendReturnUrl(env, status, sessionToken) {
-  const frontend = new URL(env.FRONTEND_URL ?? 'https://simoouahbi.github.io');
+function frontendReturnUrl(env, status, sessionToken, returnOrigin) {
+  const defaultOrigin = new URL(env.FRONTEND_URL ?? 'https://simoouahbi.github.io').origin;
+  const frontendOrigin =
+    typeof returnOrigin === 'string' && configuredOrigins(env).has(returnOrigin.toLowerCase())
+      ? returnOrigin
+      : defaultOrigin;
+  const frontend = new URL(frontendOrigin);
   const result = new URL('/instagram-automation.html', frontend);
   result.searchParams.set('instagram', status);
   if (sessionToken)
@@ -498,6 +503,10 @@ export class InstagramAutomationStore {
           'Set INSTAGRAM_CLIENT_ID, INSTAGRAM_CLIENT_SECRET, and INSTAGRAM_CONFIG_ID on the Worker first.',
       });
     }
+    const returnOrigin = request.headers.get('Origin')?.toLowerCase();
+    if (!returnOrigin || !configuredOrigins(this.env).has(returnOrigin)) {
+      return jsonResponse(403, { error: 'A configured website origin is required.' });
+    }
     let redirectUri;
     try {
       redirectUri = callbackUrl(new URL(request.url).searchParams.get('_worker_origin'));
@@ -508,6 +517,7 @@ export class InstagramAutomationStore {
     await this.ctx.storage.put(`oauth-state:${state}`, {
       expiresAt: Date.now() + 10 * 60 * 1000,
       redirectUri,
+      returnOrigin,
     });
     const authorizationUrl = new URL('https://www.facebook.com/dialog/oauth');
     authorizationUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
@@ -523,11 +533,11 @@ export class InstagramAutomationStore {
 
   async completeOAuth(url) {
     const state = url.searchParams.get('state');
+    const storedState = state ? await this.ctx.storage.get(`oauth-state:${state}`) : undefined;
     const status = (value, sessionToken) =>
-      Response.redirect(frontendReturnUrl(this.env, value, sessionToken), 302);
+      Response.redirect(frontendReturnUrl(this.env, value, sessionToken, storedState?.returnOrigin), 302);
+    if (state) await this.ctx.storage.delete(`oauth-state:${state}`);
     if (url.searchParams.has('error') || !state) return status('authorization_cancelled');
-    const storedState = await this.ctx.storage.get(`oauth-state:${state}`);
-    await this.ctx.storage.delete(`oauth-state:${state}`);
     if (!storedState || storedState.expiresAt < Date.now()) return status('invalid_state');
     const code = url.searchParams.get('code');
     if (!code || typeof storedState.redirectUri !== 'string') return status('authorization_failed');

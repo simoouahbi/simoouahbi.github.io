@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import worker, { InstagramAutomationStore } from './instagram-automation-worker.mjs';
 
 const origin = 'https://simoouahbi.github.io';
+const secondaryOrigin = 'https://0661619230.github.io';
 const ownerSessionToken = 'test-instagram-owner-session';
 const encryptionKey = Buffer.alloc(32, 9).toString('base64');
 
@@ -37,7 +38,7 @@ class MemoryStorage {
 function createEnvironment(overrides = {}) {
   const ctx = { storage: new MemoryStorage() };
   const env = {
-    ALLOWED_ORIGINS: origin,
+    ALLOWED_ORIGINS: `${origin},${secondaryOrigin}`,
     FRONTEND_URL: origin,
     INSTAGRAM_CLIENT_ID: 'test-meta-app-id',
     INSTAGRAM_CLIENT_SECRET: 'test-meta-app-secret',
@@ -74,10 +75,11 @@ async function grantOwnerSession(ctx, token = ownerSessionToken, accountId = '42
   });
 }
 
-function oauthState(ctx, state = 'valid-state') {
+function oauthState(ctx, state = 'valid-state', returnOrigin = origin) {
   return ctx.storage.put(`oauth-state:${state}`, {
     expiresAt: Date.now() + 60_000,
     redirectUri: 'https://worker.example/oauth/callback',
+    returnOrigin,
   });
 }
 
@@ -149,9 +151,33 @@ test('OAuth start returns a state-bound unified-login authorization URL', async 
   assert.ok(await ctx.storage.get(`oauth-state:${authorization.searchParams.get('state')}`));
 });
 
+test('OAuth stores and returns to the allowlisted site that started the connection', async () => {
+  const { env, ctx } = createEnvironment();
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/oauth/start', {
+      method: 'POST',
+      token: null,
+      headers: { Origin: secondaryOrigin },
+    }),
+    env,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), secondaryOrigin);
+  const { authorizationUrl } = await response.json();
+  const state = new URL(authorizationUrl).searchParams.get('state');
+  assert.equal((await ctx.storage.get(`oauth-state:${state}`)).returnOrigin, secondaryOrigin);
+
+  const callback = await new InstagramAutomationStore(ctx, env).fetch(
+    new Request(`https://instagram-automation-store/oauth/callback?state=${state}&error=access_denied`),
+  );
+  const destination = new URL(callback.headers.get('Location'));
+  assert.equal(destination.origin, secondaryOrigin);
+  assert.equal(destination.pathname, '/instagram-automation.html');
+});
+
 test('OAuth sessions and settings are isolated for each authorized Instagram account', async () => {
   const { env, ctx } = createEnvironment();
-  await oauthState(ctx, 'account-one-state');
+  await oauthState(ctx, 'account-one-state', secondaryOrigin);
   await oauthState(ctx, 'account-two-state');
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
@@ -194,6 +220,7 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
       .get('instagram-session');
     assert.ok(firstToken);
     assert.ok(secondToken);
+    assert.equal(new URL(firstCallback.headers.get('Location')).origin, secondaryOrigin);
     assert.notEqual(firstToken, secondToken);
 
     const firstSettings = await worker.fetch(
