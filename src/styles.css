@@ -168,7 +168,6 @@ a { color: inherit; }
 .about-hero h1 { font-size: clamp(2.7rem, 6vw, 4.8rem); }
 .about-details { padding-top: 2rem; }
 
-.instagram-automation-page { width: min(100%, 1380px); max-width: 1380px; margin: 0 auto; padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 3rem; }
 .instagram-back-link { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--muted); font-size: 0.82rem; text-decoration: none; }
 .instagram-back-link:hover { color: var(--text); }
 .instagram-hero { position: relative; display: grid; justify-items: center; gap: 0.55rem; padding: clamp(1.7rem, 5vh, 3.2rem) 1rem 1.4rem; text-align: center; }
@@ -228,7 +227,7 @@ a { color: inherit; }
 .instagram-alert { border-color: rgba(240, 127, 127, 0.35); background: rgba(149, 49, 49, 0.14); overflow-wrap: anywhere; }
 .instagram-legal-note { max-width: 900px; margin: 1.25rem auto 1rem; color: var(--muted); font-size: 0.7rem; line-height: 1.6; text-align: center; }
 
-.social-agent-page { width: min(100%, 1380px); max-width: 1380px; margin: 0 auto; padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 3rem; }
+.social-agent-page { width: 100%; max-width: none; margin: 0; padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 3rem; }
 .page-main.social-agent-page > section { height: auto; min-height: 0; }
 .social-provider-switch { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; }
 .social-provider-switch a { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.5rem; padding: 0.55rem 0.85rem; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 0.8rem; text-decoration: none; transition: border-color 160ms ease, color 160ms ease, background 160ms ease; }
