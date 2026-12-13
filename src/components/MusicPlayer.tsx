@@ -218,6 +218,7 @@ function ConfiguredMusicPlayer() {
   const [volumePercent, setVolumePercent] = useState(() => readEcoIntegerCookie(ECO_STORAGE_KEYS.cookieMusicVolume, 0, 200) ?? 100);
   const [isMuted, setIsMuted] = useState(() => readEcoCookie(ECO_STORAGE_KEYS.cookieMusicMuted) === 'true');
   const [syncPairing, setSyncPairing] = useState<MusicSyncPairing | null>(readMusicSyncCode);
+  const [sharedLibraryReady, setSharedLibraryReady] = useState(() => !syncPairing || !isMusicSyncConfigured());
   const [pendingPairing, setPendingPairing] = useState<MusicSyncPairing | null>(null);
   const [syncCodeInput, setSyncCodeInput] = useState('');
   const [additionalDeviceCode, setAdditionalDeviceCode] = useState('');
@@ -266,6 +267,10 @@ function ConfiguredMusicPlayer() {
   ], [deviceTracks, privateUrls, sharedTracks]);
   const activeTrack = tracks.find((track) => track.id === activeId) ?? tracks[0];
   const activeIndex = Math.max(0, tracks.findIndex((track) => track.id === activeTrack?.id));
+  const restoredTrackInLibrary = tracks.find((track) => track.id === restoredTrack.current);
+  const waitingForRestoredTrack = Boolean(
+    restoredTrack.current && syncPairing && !sharedLibraryReady && !restoredTrackInLibrary,
+  );
   useEffect(() => {
     if (!isOpen || activeLibraryTab !== 'playlist' || !activeTrack) return;
 
@@ -417,6 +422,11 @@ function ConfiguredMusicPlayer() {
   useEffect(() => {
     let active = true;
     const loadLibrary = async () => {
+      const saved = readSavedPlayer();
+      restoredTrack.current = saved?.trackId ?? '';
+      restoredTime.current = saved?.currentTime ?? 0;
+      shouldAutoplayOnLoad.current = true;
+      setNeedsResume(Boolean(saved?.wasPlaying));
       try {
         const [storedTracks] = await Promise.all([readDeviceTracks()]);
         if (!active) return;
@@ -427,11 +437,6 @@ function ConfiguredMusicPlayer() {
         });
         setDeviceTracks(loadedTracks);
         setPrivateUrls(readPrivateUrls());
-        const saved = readSavedPlayer();
-        restoredTrack.current = saved?.trackId ?? '';
-        restoredTime.current = saved?.currentTime ?? 0;
-        shouldAutoplayOnLoad.current = true;
-        setNeedsResume(Boolean(saved?.wasPlaying));
       } catch (error) {
         if (active) setMessage(error instanceof Error ? error.message : 'The music library could not be loaded.');
       } finally {
@@ -445,10 +450,9 @@ function ConfiguredMusicPlayer() {
   }, []);
 
   useEffect(() => {
-    if (!isReady || !tracks.length) return;
-    const restored = tracks.find((track) => track.id === restoredTrack.current);
-    setActiveId((current) => current || restored?.id || tracks[0].id);
-  }, [isReady, tracks]);
+    if (!isReady || !tracks.length || waitingForRestoredTrack) return;
+    setActiveId((current) => current || restoredTrackInLibrary?.id || tracks[0].id);
+  }, [isReady, restoredTrackInLibrary, tracks, waitingForRestoredTrack]);
 
   useEffect(() => {
     const element = audio.current;
@@ -636,11 +640,13 @@ function ConfiguredMusicPlayer() {
       syncConnection.current = null;
       syncLeaderRef.current = false;
       syncOwnerRef.current = null;
+      setSharedLibraryReady(true);
       setSyncConnectionStatus(isMusicSyncConfigured() ? 'disconnected' : 'unconfigured');
       setSyncStateReady(false);
       return;
     }
     if (!isMusicSyncConfigured()) {
+      setSharedLibraryReady(true);
       setSyncConnectionStatus('unconfigured');
       setSyncStateReady(false);
       setMessage('Pairing is saved, but the shared music relay is not configured in this site build.');
@@ -648,14 +654,23 @@ function ConfiguredMusicPlayer() {
     }
 
     setSyncConnectionStatus('connecting');
+    setSharedLibraryReady(false);
     setSyncStateReady(false);
     const connection = connectMusicSync(syncPairing, syncClientId, {
       onConnectionChange: (connected) => {
         setSyncConnectionStatus(connected ? 'connected' : 'disconnected');
         if (connected) {
-          void syncConnection.current?.readLibrary().then(setSharedTracks).catch((error: unknown) => {
-            setMessage(error instanceof Error ? `The shared library could not be loaded: ${error.message}` : 'The shared library could not be loaded.');
-          });
+          const libraryRequest = syncConnection.current?.readLibrary();
+          if (!libraryRequest) {
+            setSharedLibraryReady(true);
+            return;
+          }
+          void libraryRequest
+            .then(setSharedTracks)
+            .catch((error: unknown) => {
+              setMessage(error instanceof Error ? `The shared library could not be loaded: ${error.message}` : 'The shared library could not be loaded.');
+            })
+            .finally(() => setSharedLibraryReady(true));
         }
       },
       onState: (state) => {
@@ -803,13 +818,13 @@ function ConfiguredMusicPlayer() {
   }, []);
 
   useEffect(() => {
-    if (!isReady || !activeTrack || !shouldAutoplayOnLoad.current ||
+    if (!isReady || !activeTrack || !shouldAutoplayOnLoad.current || waitingForRestoredTrack ||
       (syncPairing && isMusicSyncConfigured() && (!syncStateReady || syncConnectionStatus !== 'connected'))) return;
-    const restored = tracks.find((track) => track.id === restoredTrack.current);
+    const restored = restoredTrackInLibrary;
     if (restored && restored.id !== activeTrack.id) return;
     shouldAutoplayOnLoad.current = false;
     void play();
-  }, [activeTrack, isReady, play, syncConnectionStatus, syncPairing, syncStateReady, tracks]);
+  }, [activeTrack, isReady, play, restoredTrackInLibrary, syncConnectionStatus, syncPairing, syncStateReady, tracks, waitingForRestoredTrack]);
 
   useEffect(() => {
     const resumeAfterInteraction = (event: PointerEvent) => {
@@ -836,6 +851,7 @@ function ConfiguredMusicPlayer() {
     if (!pairing) return;
     try {
       saveMusicSyncCode(pairing);
+      setSharedLibraryReady(false);
       setSyncPairing(pairing);
       setSyncCodeInput(getMusicSyncCode(pairing));
       setAdditionalDeviceCode('');
