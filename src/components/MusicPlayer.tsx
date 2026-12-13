@@ -194,6 +194,7 @@ export default function MusicPlayer() {
 
 function ConfiguredMusicPlayer() {
   const audio = useRef<HTMLAudioElement>(null);
+  const trackListRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const restoredTime = useRef(0);
   const restoredTrack = useRef('');
@@ -265,6 +266,31 @@ function ConfiguredMusicPlayer() {
   ], [deviceTracks, privateUrls, sharedTracks]);
   const activeTrack = tracks.find((track) => track.id === activeId) ?? tracks[0];
   const activeIndex = Math.max(0, tracks.findIndex((track) => track.id === activeTrack?.id));
+  useEffect(() => {
+    if (!isOpen || activeLibraryTab !== 'playlist' || !activeTrack) return;
+
+    const list = trackListRef.current;
+    const selectedRow = list?.querySelector<HTMLElement>('.track-row.selected');
+    if (!list || !selectedRow) return;
+
+    const popover = list.closest('.playlist-popover');
+    let scrollContainer: HTMLElement | null = selectedRow.parentElement;
+    while (scrollContainer && scrollContainer !== popover) {
+      const { overflowY } = window.getComputedStyle(scrollContainer);
+      if (
+        scrollContainer.scrollHeight > scrollContainer.clientHeight &&
+        (overflowY === 'auto' || overflowY === 'scroll')
+      ) break;
+      scrollContainer = scrollContainer.parentElement;
+    }
+    if (!scrollContainer || scrollContainer === popover) return;
+
+    const rowBounds = selectedRow.getBoundingClientRect();
+    const containerBounds = scrollContainer.getBoundingClientRect();
+    const scrollTop = scrollContainer.scrollTop + rowBounds.top - containerBounds.top -
+      (scrollContainer.clientHeight - rowBounds.height) / 2;
+    scrollContainer.scrollTo({ top: scrollTop, behavior: 'smooth' });
+  }, [activeIndex, activeLibraryTab, activeTrack, isOpen]);
   const enhancementSupported = canEnhanceTrack(activeTrack);
   const audioProcessingEnabled = enhancementSupported && !useNativePlayback;
   const volumeBoost = Math.max(0, Math.min(1, (volumePercent - 100) / 100));
@@ -1137,7 +1163,7 @@ function ConfiguredMusicPlayer() {
             {activeLibraryTab === 'playlist' && (
               <>
                 <p className="panel-description">Choose a track to play. Your music stays on this device unless you share it.</p>
-          <div className="track-list">
+          <div className="track-list" ref={trackListRef}>
             {tracks.length ? tracks.map((track, index) => (
               <div className={`track-row ${track.id === activeTrack?.id ? 'selected' : ''}`} key={track.id}>
                 <button type="button" className="track-select" onClick={() => selectTrack(index, Boolean(audio.current && !audio.current.paused))} aria-current={track.id === activeTrack?.id ? 'true' : undefined}>
