@@ -42,12 +42,17 @@ function sendJson(response: ServerResponse, status: number, payload: unknown): v
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const origin = request.headers.origin;
-  if (origin && !allowedOrigins.has(origin.toLowerCase())) {
+  const normalizedOrigin = typeof origin === 'string' ? origin.trim().toLowerCase() : undefined;
+  if (normalizedOrigin === 'null') {
     sendJson(response, 403, { error: 'Origin is not allowed.' });
     return;
   }
-  if (origin) {
-    response.setHeader('Access-Control-Allow-Origin', origin);
+  if (normalizedOrigin && !allowedOrigins.has(normalizedOrigin)) {
+    sendJson(response, 403, { error: 'Origin is not allowed.' });
+    return;
+  }
+  if (normalizedOrigin) {
+    response.setHeader('Access-Control-Allow-Origin', normalizedOrigin);
     response.setHeader('Vary', 'Origin');
     response.setHeader('Access-Control-Allow-Credentials', 'true');
   }
