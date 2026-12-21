@@ -1,9 +1,5 @@
 # Simoouahbi Portfolio
 
-<p align="center">
-  <a href="public/assets/readme-banner.png"><img src="public/assets/readme-banner.gif" width="100%" alt="Simoouahbi Portfolio: Personal portfolio template for simoouahbi.github.io." /></a>
-</p>
-
 Personal portfolio template for [simoouahbi.github.io](https://simoouahbi.github.io/).
 Profile details, media, and public tracks are intentionally left empty.
 
