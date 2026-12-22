@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Music2, Pause, Play, Plus, Share2, Shuffle, SkipBack, SkipForward, Square, Trash2, Upload, Volume2, VolumeX, X } from 'lucide-react';
+import PixelMatrixText from './PixelMatrixText';
 import { ECO_STORAGE_KEYS, readEcoCookie, readEcoIntegerCookie, setEcoCookie } from '../clientStorage';
 import { PUBLIC_PLAYLIST } from '../music/playlist';
 import { addDeviceTracks, chooseAudioFiles, readDeviceTracks, removeDeviceTrack, type StoredDeviceTrack } from '../music/library';
@@ -1230,7 +1231,7 @@ function ConfiguredMusicPlayer() {
       )}
       <button type="button" className="now-playing" onClick={() => setIsOpen((open) => !open)} aria-expanded={isOpen} aria-label="Open music library">
         <span className="record-icon"><img className={`record-logo${isPlaying ? ' record-logo-playing' : ''}`} src={`/icons/LOGOO-outline-avatar-micro-${recordLogoColor}.png`} alt="" aria-hidden="true" /></span>
-        <span className={`now-playing-text${isPlaying ? ' now-playing-text-playing' : ''}`}><strong>{activeTrack?.title ?? 'Your music'}</strong><small>{activeTrack?.artist ?? (isReady ? 'Add your first track' : 'Loading library…')}</small></span>
+        <span className={`now-playing-text${isPlaying ? ' now-playing-text-playing' : ''}`}><strong><PixelMatrixText text={activeTrack?.title ?? 'Your music'} enabled={playerTheme === 'walkman'} color="#00ff78" /></strong><small><PixelMatrixText text={activeTrack?.artist ?? (isReady ? 'Add your first track' : 'Loading library…')} enabled={playerTheme === 'walkman'} color="#639f7b" /></small></span>
       </button>
       <div className="player-controls">
         <button type="button" className="player-icon" aria-label="Previous track" title="Previous track" disabled={tracks.length < 2} onClick={() => selectTrack((activeIndex - 1 + tracks.length) % tracks.length, Boolean(audio.current && !audio.current.paused))}><SkipBack size={16} /></button>
@@ -1276,7 +1277,7 @@ function ConfiguredMusicPlayer() {
             if (syncConnection.current) sendSyncCommand({ type: 'volume', value: nextPercent });
           }}
         />
-        <output>{Math.min(volumePercent, enhancementSupported ? 200 : 100)}%</output>
+        <output><PixelMatrixText text={`${Math.min(volumePercent, enhancementSupported ? 200 : 100)}%`} enabled={playerTheme === 'walkman'} color="#00ff78" /></output>
       </div>
       <div className="player-progress" aria-label="Track progress">
         <span style={{ width: `${progress * 100}%` }} />
