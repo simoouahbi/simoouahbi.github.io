@@ -20,6 +20,7 @@ import {
 } from '../music/musicSync';
 
 const PLAYER_KEY = 'eco-starter:player';
+const PLAYER_THEME_KEY = 'eco-starter:music-player-theme';
 const PRIVATE_URLS_KEY = 'eco-starter:private-urls';
 const RECORD_LOGO_COLOR_KEY = 'eco-starter:record-logo-color';
 const RECORD_LOGO_COLORS = ['violet', 'amber', 'brown', 'coral', 'cyan', 'emerald', 'gold', 'indigo', 'lavender', 'lime', 'magenta', 'mint', 'navy', 'rose', 'sky'] as const;
@@ -253,6 +254,23 @@ function ConfiguredMusicPlayer() {
   }, [isOpen]);
   const [activeLibraryTab, setActiveLibraryTab] = useState<'playlist' | 'add' | 'share'>('playlist');
   const [message, setMessage] = useState('');
+  const [playerTheme, setPlayerTheme] = useState<'default' | 'walkman'>('default');
+  useEffect(() => {
+    try {
+      setPlayerTheme(window.localStorage.getItem(PLAYER_THEME_KEY) === 'walkman' ? 'walkman' : 'default');
+    } catch {
+      setMessage('The music player theme could not be loaded from this browser.');
+    }
+  }, []);
+  const togglePlayerTheme = useCallback(() => {
+    const nextTheme = playerTheme === 'walkman' ? 'default' : 'walkman';
+    try {
+      window.localStorage.setItem(PLAYER_THEME_KEY, nextTheme);
+      setPlayerTheme(nextTheme);
+    } catch {
+      setMessage('The music player theme could not be saved in this browser.');
+    }
+  }, [playerTheme]);
   const [urlTitle, setUrlTitle] = useState('');
   const [urlValue, setUrlValue] = useState('');
   const [progress, setProgress] = useState(0);
@@ -1077,7 +1095,7 @@ function ConfiguredMusicPlayer() {
   };
 
   return (
-    <div className="music-player" id="listen">
+    <div className="music-player" id="listen" data-theme={playerTheme}>
       <audio
         key={audioProcessingEnabled ? 'power-audio' : 'native-audio'}
         ref={audio}
@@ -1225,6 +1243,16 @@ function ConfiguredMusicPlayer() {
           setEcoCookie(ECO_STORAGE_KEYS.cookieMusicShuffle, String(nextEnabled), 180);
         }}><Shuffle size={16} /></button>
       </div>
+      <button
+        type="button"
+        className="player-icon walkman-theme-toggle"
+        aria-label={playerTheme === 'walkman' ? 'Switch to default music theme' : 'Switch to Sony Walkman theme'}
+        title={playerTheme === 'walkman' ? 'Default music theme' : 'Sony Walkman theme'}
+        aria-pressed={playerTheme === 'walkman'}
+        onClick={togglePlayerTheme}
+      >
+        <Music2 size={16} />
+      </button>
       <div className="volume-control">
         <button type="button" className="player-icon" aria-label={isMuted ? 'Unmute all paired players' : 'Mute all paired players'} title={isMuted ? 'Unmute all paired players' : 'Mute all paired players'} onClick={toggleMute}>
           {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
