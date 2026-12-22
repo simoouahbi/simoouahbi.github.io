@@ -78,6 +78,7 @@ const GLYPHS: Record<string, string[]> = {
   '&': ['01100', '10010', '10100', '01000', '10101', '10010', '01101'],
   '(': ['00010', '00100', '01000', '01000', '01000', '00100', '00010'],
   ')': ['01000', '00100', '00010', '00010', '00010', '00100', '01000'],
+  '…': ['00000', '00000', '00000', '00000', '00000', '00000', '10101'],
 };
 
 type PixelMatrixTextProps = {
@@ -96,19 +97,27 @@ export default function PixelMatrixText({ text, enabled, color }: PixelMatrixTex
     if (!canvas || !context) return;
 
     const characters = Array.from(
-      text.replace(/…/g, '...').replace(/[–—]/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+      text.replace(/[–—]/g, '-').normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
     );
     const compactScreen = window.matchMedia('(max-width: 640px)');
+    const parent = canvas.parentElement;
     const draw = () => {
       const pixelSize = compactScreen.matches ? 1 : 2;
       const pixelGap = 1;
       const characterGap = compactScreen.matches ? 2 : 3;
       const glyphWidth = 5 * pixelSize + 4 * pixelGap;
       const glyphHeight = 7 * pixelSize + 6 * pixelGap;
-      canvas.width = Math.max(1, characters.length * (glyphWidth + characterGap) - characterGap);
+      const maximumCharacters = Math.floor(
+        ((parent?.getBoundingClientRect().width ?? 0) + characterGap) / (glyphWidth + characterGap),
+      );
+      const displayCharacters =
+        maximumCharacters > 0 && characters.length > maximumCharacters
+          ? [...characters.slice(0, maximumCharacters - 1), '…']
+          : characters;
+      canvas.width = Math.max(1, displayCharacters.length * (glyphWidth + characterGap) - characterGap);
       canvas.height = glyphHeight;
       context.fillStyle = color;
-      characters.forEach((character, characterIndex) => {
+      displayCharacters.forEach((character, characterIndex) => {
         const rows = GLYPHS[character] ?? GLYPHS['?'];
         const offsetX = characterIndex * (glyphWidth + characterGap);
         rows.forEach((row, rowIndex) => {
@@ -125,9 +134,16 @@ export default function PixelMatrixText({ text, enabled, color }: PixelMatrixTex
         });
       });
     };
+    const resizeObserver = parent && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(draw) : null;
+    if (parent && resizeObserver) resizeObserver.observe(parent);
     draw();
     compactScreen.addEventListener('change', draw);
-    return () => compactScreen.removeEventListener('change', draw);
+    window.addEventListener('resize', draw);
+    return () => {
+      resizeObserver?.disconnect();
+      compactScreen.removeEventListener('change', draw);
+      window.removeEventListener('resize', draw);
+    };
   }, [color, enabled, text]);
 
   if (!enabled) return <>{text}</>;
