@@ -97,7 +97,7 @@ export default function ContributionWeekEmbed({
   const [githubData, setGithubData] = useState<GitHubContributionData | null>(null);
   const [githubLoadError, setGithubLoadError] = useState<string | null>(null);
   const [githubLoading, setGithubLoading] = useState(true);
-  const [source, setSource] = useState<ContributionSource>('github');
+  const [source, setSource] = useState<ContributionSource>('eco');
   const [refreshKey, setRefreshKey] = useState(0);
   const [githubRefreshKey, setGithubRefreshKey] = useState(0);
   const [headerElement, setHeaderElement] = useState<HTMLElement | null>(null);
@@ -326,7 +326,7 @@ export default function ContributionWeekEmbed({
           >
             <div
               className="eco-contribution-header"
-              aria-label={`Last contributions from ${sourceLabel} for the ${githubData?.username ?? repository.split('/')[0]} GitHub account`}
+              aria-label={`${sourceLabel} activity for ${site}`}
             >
               <span className="eco-contribution-label">Last contributions</span>
               <div
