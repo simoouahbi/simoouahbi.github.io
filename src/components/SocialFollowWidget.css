@@ -89,3 +89,38 @@
   .social-follow-requests { grid-column: auto; }
   .social-follow-counts { gap: 0.5rem; }
 }
+.social-follow-owner > div { flex-wrap: wrap; }
+.social-follow-owner > div > a { flex: 1 1 8rem; }
+.social-follow-owner .social-follow-badges, .social-follow-person .social-follow-badges {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  margin: 0;
+  overflow: visible;
+}
+.social-follow-badges {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0;
+  overflow: visible;
+}
+.social-follow-person { align-items: flex-start; flex-wrap: wrap; }
+.social-follow-person > a { flex: 1 1 10rem; }
+.social-follow-request-person .social-follow-badges, .social-follow-discover li .social-follow-badges { margin-left: 0; }
+.social-follow-badge { min-height: 1.55rem; gap: 0.3rem; padding: 0.22rem 0.5rem; font-size: 0.72rem; }
+.social-follow-badge svg { width: 0.85rem; height: 0.85rem; flex-basis: 0.85rem; }

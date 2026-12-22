@@ -112,7 +112,7 @@ function PersonList({
           {people.map((person) => (
             <li key={person.username}>
               <div className="social-follow-person">
-                <a href={getAccountWebsiteUrl(person.username, person.profileUrl)} target="_blank" rel="noreferrer">
+                <a href={getAccountWebsiteUrl(person.username, person.profileUrl)}>
                   <img
                     src={getAccountAvatarUrl(
                       badgesByUsername.get(person.username.toLowerCase()),
@@ -261,8 +261,6 @@ function SocialFollowWidgetContent() {
                 overview.target.login,
                 `https://github.com/${encodeURIComponent(overview.target.login)}`,
               )}
-              target="_blank"
-              rel="noreferrer"
             >
               {overview.target.displayName || overview.target.login}
             </a>
@@ -353,8 +351,6 @@ function SocialFollowWidgetContent() {
                             request.requester.username,
                             request.requester.profileUrl,
                           )}
-                          target="_blank"
-                          rel="noreferrer"
                         >
                           <img
                             src={getAccountAvatarUrl(
