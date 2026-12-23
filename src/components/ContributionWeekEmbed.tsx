@@ -5,31 +5,12 @@ import { RefreshCw } from 'lucide-react';
 interface EcosystemContributionDay {
   date: string;
   ecosystem: number;
-  github: number;
 }
 
 interface EcosystemContributionData {
   generatedAt: string;
-  githubAvailable: boolean;
   days: EcosystemContributionDay[];
 }
-
-interface GitHubContributionDay {
-  date: string;
-  count: number;
-}
-
-interface GitHubContributionData {
-  scope: 'account';
-  site: string;
-  username: string;
-  repository: string;
-  branch: string;
-  generatedAt: string;
-  days: GitHubContributionDay[];
-}
-
-type ContributionSource = 'eco' | 'github';
 
 const PUBLIC_CONTRIBUTION_API_BASE_URL = 'https://0661619230.com';
 
@@ -38,7 +19,6 @@ function isEcosystemContributionData(value: unknown): value is EcosystemContribu
   const candidate = value as Record<string, unknown>;
   return (
     typeof candidate.generatedAt === 'string' &&
-    typeof candidate.githubAvailable === 'boolean' &&
     Array.isArray(candidate.days) &&
     candidate.days.length === 7 &&
     candidate.days.every((day) => {
@@ -48,35 +28,7 @@ function isEcosystemContributionData(value: unknown): value is EcosystemContribu
         typeof contribution.date === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(contribution.date) &&
         Number.isInteger(contribution.ecosystem) &&
-        Number(contribution.ecosystem) >= 0 &&
-        Number.isInteger(contribution.github) &&
-        Number(contribution.github) >= 0
-      );
-    })
-  );
-}
-
-function isGitHubContributionData(value: unknown): value is GitHubContributionData {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    candidate.scope === 'account' &&
-    typeof candidate.site === 'string' &&
-    typeof candidate.username === 'string' &&
-    typeof candidate.repository === 'string' &&
-    typeof candidate.branch === 'string' &&
-    typeof candidate.generatedAt === 'string' &&
-    !Number.isNaN(Date.parse(candidate.generatedAt)) &&
-    Array.isArray(candidate.days) &&
-    candidate.days.length === 7 &&
-    candidate.days.every((day) => {
-      if (typeof day !== 'object' || day === null) return false;
-      const contribution = day as Record<string, unknown>;
-      return (
-        typeof contribution.date === 'string' &&
-        /^\d{4}-\d{2}-\d{2}$/.test(contribution.date) &&
-        Number.isInteger(contribution.count) &&
-        Number(contribution.count) >= 0
+        Number(contribution.ecosystem) >= 0
       );
     })
   );
@@ -84,22 +36,13 @@ function isGitHubContributionData(value: unknown): value is GitHubContributionDa
 
 export default function ContributionWeekEmbed({
   site,
-  repository,
-  branch,
 }: {
   site: string;
-  repository: string;
-  branch: string;
 }) {
   const [ecoData, setEcoData] = useState<EcosystemContributionData | null>(null);
   const [ecoLoadError, setEcoLoadError] = useState<string | null>(null);
   const [ecoLoading, setEcoLoading] = useState(true);
-  const [githubData, setGithubData] = useState<GitHubContributionData | null>(null);
-  const [githubLoadError, setGithubLoadError] = useState<string | null>(null);
-  const [githubLoading, setGithubLoading] = useState(true);
-  const [source, setSource] = useState<ContributionSource>('eco');
   const [refreshKey, setRefreshKey] = useState(0);
-  const [githubRefreshKey, setGithubRefreshKey] = useState(0);
   const [headerElement, setHeaderElement] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -108,57 +51,13 @@ export default function ContributionWeekEmbed({
 
   useEffect(() => {
     const intervalId = window.setInterval(
-      () => setGithubRefreshKey((current) => current + 1),
+      () => setRefreshKey((current) => current + 1),
       15 * 60 * 1000,
     );
     return () => window.clearInterval(intervalId);
   }, []);
 
   useEffect(() => {
-    if (source !== 'github') return;
-    const controller = new AbortController();
-    setGithubLoadError(null);
-    setGithubLoading(true);
-
-    async function loadGitHubContributions() {
-      try {
-        const response = await fetch(
-          `${import.meta.env.BASE_URL}github-contributions.json?ts=${Date.now()}`,
-          { cache: 'no-store', signal: controller.signal },
-        );
-        if (!response.ok) {
-          throw new Error(`GitHub contribution feed failed with HTTP ${response.status}.`);
-        }
-        const payload: unknown = await response.json();
-        if (!isGitHubContributionData(payload)) {
-          throw new Error('GitHub contribution data is invalid.');
-        }
-        if (
-          payload.site !== site ||
-          payload.repository !== repository ||
-          payload.branch !== branch
-        ) {
-          throw new Error('GitHub contribution data does not match this site.');
-        }
-        setGithubData(payload);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        setGithubLoadError(
-          error instanceof Error ? error.message : 'GitHub contributions could not be loaded.',
-        );
-      } finally {
-        if (!controller.signal.aborted) setGithubLoading(false);
-      }
-    }
-
-    void loadGitHubContributions();
-    return () => {
-      controller.abort();
-    };
-  }, [site, repository, branch, githubRefreshKey, refreshKey]);
-
-  useEffect(() => {
-    if (source !== 'eco') return;
     const controller = new AbortController();
     setEcoData(null);
     setEcoLoadError(null);
@@ -192,24 +91,14 @@ export default function ContributionWeekEmbed({
     return () => {
       controller.abort();
     };
-  }, [site, refreshKey, source]);
+  }, [site, refreshKey]);
 
-  const sourceLabel = source === 'eco' ? 'ECO' : 'GitHub';
-  const hasSyncError =
-    source === 'github'
-      ? Boolean(githubLoadError || (!githubLoading && !githubData))
-      : Boolean(ecoLoadError || (!ecoLoading && !ecoData));
-  const syncLabel = hasSyncError
-    ? `${sourceLabel} sync failed`
-    : source === 'github'
-      ? githubData ? 'GitHub synced' : 'Syncing GitHub'
-      : ecoData ? 'ECO synced' : 'Syncing ECO';
-  const currentData = source === 'github' ? githubData : ecoData;
-  const currentLoadError = source === 'github' ? githubLoadError : ecoLoadError;
-  const statusTitle = currentLoadError
-    ? `${currentLoadError}${currentData ? ` Last successful update ${new Date(currentData.generatedAt).toLocaleString()}.` : ''} Click to refresh`
-    : currentData
-      ? `Updated ${new Date(currentData.generatedAt).toLocaleString()}. Click to refresh`
+  const hasSyncError = Boolean(ecoLoadError || (!ecoLoading && !ecoData));
+  const syncLabel = hasSyncError ? 'ECO sync failed' : ecoData ? 'ECO synced' : 'Syncing ECO';
+  const statusTitle = ecoLoadError
+    ? `${ecoLoadError}${ecoData ? ` Last successful update ${new Date(ecoData.generatedAt).toLocaleString()}.` : ''} Click to refresh`
+    : ecoData
+      ? `Updated ${new Date(ecoData.generatedAt).toLocaleString()}. Click to refresh`
       : `${syncLabel}. Click to refresh`;
 
   return headerElement
@@ -250,36 +139,6 @@ export default function ContributionWeekEmbed({
             font-size: 10px;
             font-weight: 700;
             white-space: nowrap;
-          }
-          .eco-contribution-source-toggle {
-            display: flex;
-            flex: 0 0 auto;
-            align-items: center;
-            gap: 1px;
-            padding: 1px;
-            border: 1px solid var(--border);
-            border-radius: 0.3rem;
-            background: rgba(255, 255, 255, 0.04);
-          }
-          .eco-contribution-source-button {
-            padding: 0.22rem 0.35rem;
-            border: 0;
-            border-radius: 0.2rem;
-            background: transparent;
-            color: var(--text);
-            font-size: 9px;
-            font-weight: 700;
-            line-height: 1;
-            white-space: nowrap;
-            cursor: pointer;
-          }
-          .eco-contribution-source-button[aria-pressed="true"] {
-            background: var(--accent);
-            color: var(--bg, #0b0d13);
-          }
-          .eco-contribution-source-button:focus-visible {
-            outline: 2px solid var(--text);
-            outline-offset: 1px;
           }
           .eco-contribution-days {
             display: grid;
@@ -326,44 +185,16 @@ export default function ContributionWeekEmbed({
           >
             <div
               className="eco-contribution-header"
-              aria-label={`${sourceLabel} activity for ${site}`}
+              aria-label={`ECO activity for ${site}`}
             >
               <span className="eco-contribution-label">Last contributions</span>
               <div
-                className="eco-contribution-source-toggle"
-                role="group"
-                aria-label="Contribution source"
-              >
-                <button
-                  type="button"
-                  className="eco-contribution-source-button"
-                  aria-pressed={source === 'eco'}
-                  onClick={() => setSource('eco')}
-                >
-                  ECO
-                </button>
-                <button
-                  type="button"
-                  className="eco-contribution-source-button"
-                  aria-pressed={source === 'github'}
-                  onClick={() => setSource('github')}
-                >
-                  GitHub
-                </button>
-              </div>
-              <div
                 className="eco-contribution-days"
-                aria-label={`Daily ${sourceLabel} contributions`}
+                aria-label="Daily ECO contributions"
               >
                 {Array.from({ length: 7 }, (_, index) => {
-                  const githubDay = githubData?.days[index];
-                  const date =
-                    source === 'github' ? githubDay?.date : ecoData?.days[index]?.date;
-                  const ecoDay = ecoData?.days.find((day) => day.date === date);
-                  const dayCount =
-                    source === 'eco'
-                      ? ecoDay?.ecosystem
-                      : githubDay?.count;
+                  const date = ecoData?.days[index]?.date;
+                  const dayCount = ecoData?.days[index]?.ecosystem;
                   const dayName = date
                     ? new Intl.DateTimeFormat(undefined, {
                         weekday: 'short',
@@ -371,7 +202,7 @@ export default function ContributionWeekEmbed({
                       }).format(new Date(`${date}T00:00:00Z`))
                     : '—';
                   const count = dayCount === undefined ? '—' : String(dayCount);
-                  const daySource = source === 'eco' ? 'ECO contributions' : 'GitHub contributions';
+                  const daySource = 'ECO contributions';
                   return (
                     <span
                       className="eco-contribution-day"
