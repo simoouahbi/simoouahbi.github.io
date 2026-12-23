@@ -198,7 +198,10 @@ export function AccountBadges({
             ? account?.badges.githubStar === 'starred'
               ? `https://stars.github.com/profiles/${encodeURIComponent(username)}`
               : 'https://stars.github.com/profiles'
-            : undefined;
+            : kind === 'ecosystem' &&
+                (account?.badges.ecosystem === 'verified' || account?.badges.ecosystem === 'member')
+              ? `https://0661619230.com/protected-users/accounts/${encodeURIComponent(username)}`
+              : undefined;
         const content = (
           <>
             <BadgeIcon kind={kind} />
@@ -213,8 +216,8 @@ export function AccountBadges({
             className="social-follow-badge"
             data-state={state}
             href={href}
-            target="_blank"
-            rel="noreferrer"
+            target={kind === 'ecosystem' ? undefined : '_blank'}
+            rel={kind === 'ecosystem' ? undefined : 'noreferrer'}
             title={title}
             aria-label={`${username}: ${title}`}
           >
