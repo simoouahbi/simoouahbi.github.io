@@ -25,6 +25,7 @@ const NETWORK_SITES = [
   { login: 'NoaOuahbi', label: 'Noa Ouahbi', url: 'https://noaouahbi.github.io/', repositoryUrl: 'https://github.com/NoaOuahbi/NoaOuahbi.github.io' },
   { login: 'simoouahbi', label: 'Simoouahbi', url: 'https://simoouahbi.github.io/', repositoryUrl: 'https://github.com/simoouahbi/simoouahbi.github.io' },
   { login: 'simoouahbiGHALINOA', label: 'Simoouahbi GHALINOA', url: 'https://simoouahbighalinoa.github.io/', repositoryUrl: 'https://github.com/simoouahbiGHALINOA/simoouahbiGHALINOA.github.io' },
+  { login: 'ECOSYSTEM-0661619230', label: 'ECOSYSTEM-0661619230', url: 'https://ecosystem-0661619230.github.io/', repositoryUrl: 'https://github.com/ECOSYSTEM-0661619230/ECOSYSTEM-0661619230.github.io' },
 ];
 const ORGANIZATION_PROJECT_OWNER_BY_REPO: Record<string, string> = {
   'ecosystem_adaligo.github.io': 'ADALIGO',
