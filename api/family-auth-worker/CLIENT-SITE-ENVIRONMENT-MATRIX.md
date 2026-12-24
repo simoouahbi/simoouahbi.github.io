@@ -2,6 +2,149 @@
 
 This is the account/site registration and environment checklist for the ECO client Pages sites. The Pages sites use one shared GitHub sign-in Worker; do not create or store a separate OAuth secret for each client.
 
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-222222?style=for-the-badge&logo=githubpages&logoColor=white)](https://pages.github.com)
+[![Cloudflare](https://img.shields.io/badge/Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://dash.cloudflare.com)
+[![ECO Community](https://img.shields.io/badge/ECO%20Community-16834A?style=for-the-badge)](https://0661619230.com)
+
+## Start here if you are new
+
+You need a **GitHub account** to own the code and a separate **ECO account** to join the community. GitHub Pages is part of GitHub. A client does **not** need a personal Cloudflare account: ECO operates one shared sign-in Worker. Only an authorized infrastructure maintainer needs access to its Cloudflare account.
+
+| Provider | New client needs an account? | What it is used for |
+| --- | --- | --- |
+| GitHub | Yes | Own the account and public site repository; sign in to the shared client-site service. |
+| GitHub Pages | No separate account | Publish the repository as a website using the same GitHub account. |
+| ECO | Yes | Register a community profile and link the matching GitHub account for account badges and contribution features. |
+| Cloudflare | No, not for a normal client | ECO's shared Worker handles client-site sign-in and social requests. Ask an ECO maintainer to register a new site. |
+| GitHub organization `0661619230` | Optional | Join only if invited and if you want the organization-member badge. Membership is verified, not self-declared. |
+
+### The whole journey at a glance
+
+```mermaid
+flowchart TD
+    A(["🎬 Start: choose a unique GitHub username"]) --> B["🐙 Create GitHub account"]
+    B --> C["🔐 Verify email, enable 2FA, save recovery codes"]
+    C --> D["📦 Create public OWNER.github.io repository"]
+    D --> E["🧱 Add the ECO site source and account-specific branding"]
+    E --> F["🛡️ Protect main: PRs, checks, no force-push"]
+    F --> G["⚙️ Add Pages workflow and least-privilege Actions permissions"]
+    G --> H["🧩 Set only optional public VITE variables; no secrets in frontend"]
+    H --> I["🚀 Build and publish with GitHub Pages"]
+    D --> J["🌿 Register at 0661619230.com"]
+    J --> K["🔗 Verify email and link the same GitHub username"]
+    K --> L["🪪 Choose profile visibility and join the org only if invited"]
+    D --> M["☁️ Ask ECO maintainer to register exact origin and account"]
+    M --> N["🔧 Maintainer updates shared Worker and ECO registries"]
+    I --> O["🧪 Test the website, sign-in, badges, and contributions"]
+    L --> O
+    N --> O
+    O --> P(["🎉 Introduce yourself and join the ECO community"])
+    O --> Q["🛑 If checks fail, fix the reported issue before publishing"]
+
+    classDef github fill:#f2f2f2,stroke:#24292f,stroke-width:3px,color:#111
+    classDef pages fill:#e8f2ff,stroke:#0969da,stroke-width:3px,color:#102a43
+    classDef eco fill:#e8f7ed,stroke:#16834a,stroke-width:3px,color:#123322
+    classDef cloud fill:#fff0df,stroke:#f38020,stroke-width:3px,color:#48250b
+    classDef finish fill:#fff3bd,stroke:#b88700,stroke-width:4px,color:#302400
+    classDef stop fill:#ffe4e4,stroke:#b42318,stroke-width:3px,color:#401414
+    class A,P finish
+    class B,C,D,E,F github
+    class G,H,I pages
+    class J,K,L eco
+    class M,N cloud
+    class Q stop
+```
+
+### Step 1 — Create and protect your GitHub account
+
+1. Open [GitHub sign up](https://github.com/signup) and choose a username you can keep. The username becomes part of your public Pages URL.
+2. Verify your email address and add a recovery email that you control.
+3. In **Settings → Password and authentication**, enable two-factor authentication with a passkey or authenticator. Save recovery codes somewhere private and offline.
+4. Do not share your password or personal access token with an ECO maintainer. A maintainer needs your public username, repository, and website URL—not your login credentials.
+
+### Step 2 — Create the website repository
+
+1. Sign in as the GitHub account that will own the site.
+2. Create a **public** repository named exactly `<github-username>.github.io`, for example `ECOSYSTEM-0661619230.github.io`.
+3. Use `main` as the default branch. Keep the site source in this repository (for example `src/`, `public/`, `package.json`, and the build configuration).
+4. Start from the approved ECO client template. Change the account name, logo/colors, profile links, repository links, and site metadata. Search the source for the previous account name before publishing.
+5. If the username is numeric, already taken, or cannot use a user Pages URL, host a project repository at `https://<owner>.github.io/<repository>/`. Set the site's build base path to that project path. The numeric `0661619230.github.io` URL was reported as unavailable; its project page is hosted under `simoouahbighalinoa.github.io`.
+
+### Step 3 — Protect the repository before publishing
+
+1. Open **Repository → Settings → Rules → Rulesets** (or **Branches** on older GitHub UI).
+2. Add a ruleset for `main`: require changes through pull requests, require the build/status checks that exist, block force pushes, and block branch deletion.
+3. If you work alone, do not require an approval that nobody else can provide. Ask an ECO maintainer to review or keep approval optional while retaining required checks.
+4. In **Settings → Security**, enable Dependabot alerts and security updates when available. Keep Actions permissions limited to what the Pages workflow needs.
+5. Do not store `GITHUB_CLIENT_SECRET`, Cloudflare tokens, database URLs, or signing keys in the repository. Any `VITE_*` value is public after the site is built.
+
+### Step 4 — Build and publish with GitHub Pages
+
+1. Add a Pages workflow at `.github/workflows/pages.yml` that installs dependencies, runs the site's build, uploads `dist/`, and deploys with GitHub's Pages actions.
+2. Give the workflow only the deployment permissions it needs: `contents: read`, `pages: write`, and `id-token: write` for the deployment job. Use GitHub's automatically provided `GITHUB_TOKEN`; do not create a deployment password.
+3. In **Repository → Settings → Pages**, choose **GitHub Actions** as the build and deployment source.
+4. Push a small reviewed change to `main` or run the workflow manually if it supports `workflow_dispatch`. Wait for every build and deploy job to finish successfully.
+5. Open `https://<github-username>.github.io/` over HTTPS. A successful build is not proof that the Worker and ECO API have registered the origin; complete the registration and verification steps below too.
+
+### Step 5 — Configure only the Pages variables your features use
+
+Open **Repository → Settings → Secrets and variables → Actions**. Add variables at the repository or environment scope read by that workflow:
+
+| Actions setting | Value | When to set it |
+| --- | --- | --- |
+| Variable `VITE_FAMILY_AUTH_API_URL` | `https://simoouahbi-family-auth.simoouahbi-412.workers.dev` | Optional override. The site source already defaults to this shared Worker URL. |
+| Variable `VITE_API_BASE_URL` | `https://0661619230.com` | Only if the site uses ECO API features such as profile clicks. |
+| Variable `VITE_MUSIC_SYNC_URL` | The deployed music Worker URL for this site | Only if music sync is enabled. |
+| Variable `VITE_INSTAGRAM_WORKER_URL` | The deployed Instagram Worker URL for this site | Only if Instagram automation is enabled. |
+| Variable `VITE_REDDIT_WORKER_URL` | The deployed Reddit Worker URL for this site | Only if Reddit automation is enabled. |
+| Secret `GITHUB_PAT` | A token owned by this account; enter it directly in GitHub Settings | Optional for the contribution-feed workflow. It falls back to `GITHUB_TOKEN`. Never put it in `VITE_*`. |
+| `GITHUB_TOKEN` | Supplied by GitHub Actions | Automatic. Do not create a secret with this name. |
+
+Leave feature variables unset when the feature is not used. Do not copy secret values from another account. The `ECOSYSTEM-0661619230` site copy currently has no Pages workflow, so Actions variables will not be read until a workflow is added.
+
+### Step 6 — Create and secure your ECO account
+
+1. Open [0661619230.com](https://0661619230.com/) and choose **Register**.
+2. Use an email address you control, verify it, and enable the account security options available to you.
+3. In account settings, connect the GitHub account that owns the site. Confirm the linked GitHub login is spelled exactly as your account username.
+4. Choose whether your ECO profile is public. A public ECO badge requires a real active ECO account and the linked GitHub identity; adding a username to a configuration variable does not create membership.
+5. To display private GitHub organization membership, the linked GitHub authorization needs `read:org`. Only request that permission if you actually want private membership verified.
+6. Join the `0661619230` GitHub organization only through its normal invitation/approval process. Never claim an organization badge if GitHub does not verify membership.
+
+### Step 7 — Request registration with the shared ECO services
+
+Normal client owners do **not** create a Cloudflare account, OAuth application, D1 database, or Worker secret. Send an ECO maintainer only these public details:
+
+| Send this | Example |
+| --- | --- |
+| GitHub login | `ECOSYSTEM-0661619230` |
+| Repository | `ECOSYSTEM-0661619230/ECOSYSTEM-0661619230.github.io` |
+| Exact Pages origin | `https://ecosystem-0661619230.github.io` |
+| ECO site ID | Usually the lowercase GitHub login, unless the ECO maintainer confirms another ID |
+| Features requested | GitHub sign-in, public badges, contributions, social follow |
+
+The maintainer registers the origin and owner in the shared Worker (`SITE_OWNER_BY_ORIGIN` and `PUBLIC_BADGE_ACCOUNTS`), adds the site ID to the ECO app's `public-contribution-sites.ts`, and adds the account to the maintained `NETWORK_SITES` lists. These are coordinated code changes; do not try to copy secrets between accounts.
+
+#### Cloudflare maintainer-only path
+
+| Task | Safe action |
+| --- | --- |
+| Need to deploy the shared Worker? | Ask the ECO infrastructure maintainer to deploy it. A normal site owner does not need Cloudflare access. |
+| You are an authorized maintainer? | Get invited to the existing Cloudflare account with only the required Workers Scripts and D1 permissions. Enable Cloudflare 2FA. |
+| Before using Wrangler | Run `wrangler whoami`; proceed only if it lists account `412129c771d1d128b3aa01c471123005`. The currently observed local login showed a different account ID, so deployment must stop until access is corrected. |
+| Worker secrets | Set `GITHUB_CLIENT_SECRET` in Cloudflare Worker Secrets. Set `GITHUB_ORGANIZATION_MEMBERS_TOKEN` only if private organization membership lookup is required. Never add either to Pages variables or Markdown. |
+| D1 and OAuth | Reuse the configured `AUTH_DB` and shared OAuth callback. Do not create a new database or OAuth app for each client. |
+
+### Step 8 — Publish, test, and join the community
+
+1. Confirm the Worker, ECO app, and Pages changes have been deployed. Do not mark the site “working” based only on a green Pages build.
+2. Open the public site and sign in with GitHub. Start a fresh sign-in if an authorization code expired; never retry an old callback URL.
+3. Check account badges and confirm they reflect the real GitHub/ECO profile. A signed-out `/api/auth/me` can return `401`; it must still include the site's allowed CORS origin.
+4. Check the public badge and contribution APIs for the registered site ID. If an endpoint returns `403`, check the exact origin registration; if contributions return `404`, confirm the site ID and public/active ECO profile.
+5. Add a short introduction to your ECO profile, choose the public information you are comfortable sharing, explore other client sites, and send follow requests respectfully.
+6. For errors, share the URL, HTTP status, and request path with the maintainer. Do not send passwords, OAuth codes, cookies, personal access tokens, or secret values.
+
 ## New client onboarding workflow
 
 ```mermaid
