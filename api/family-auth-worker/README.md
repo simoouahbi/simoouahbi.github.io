@@ -8,6 +8,7 @@ Each standalone site origin is mapped to its repository owner's GitHub account. 
 | --- | --- | --- |
 | `https://0661619230.com` | `simoouahbiGHALINOA` | All registered owners |
 | `https://0661619230.github.io` | `simoouahbiGHALINOA` | All registered owners |
+| `https://ecosystem-0661619230.github.io` | `ECOSYSTEM-0661619230` | All registered owners |
 | `https://0661619230.github.io/ECOSYSTEM_<account>.github.io/` | Owner selected from the registered `X-Client-Site` | All registered owners |
 | `https://simoouahbighalinoa.github.io/0661619230.github.io/` | `simoouahbiGHALINOA` | All registered owners |
 | `ADALIGO.github.io` | `ADALIGO` | All registered owners |
@@ -100,7 +101,7 @@ Copy the resulting `workers.dev` URL. The callback URL is:
 
 ## 4. GitHub OAuth app
 
-The shared OAuth app is registered under **Simoouahbi**. Its public Client ID and callback URL are already set in `wrangler.jsonc`; its Client Secret remains stored as a Cloudflare Worker secret. It authenticates the ten unique owners listed above. Do not create another OAuth app or put the Client Secret in this repository.
+The shared OAuth app is registered under **Simoouahbi**. Its public Client ID and callback URL are already set in `wrangler.jsonc`; its Client Secret remains stored as a Cloudflare Worker secret. It authenticates the eleven unique owners listed above. Do not create another OAuth app or put the Client Secret in this repository.
 
 ## 5. Point the Pages builds to the shared Worker
 
