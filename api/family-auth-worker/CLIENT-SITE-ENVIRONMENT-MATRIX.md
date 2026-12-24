@@ -2,6 +2,57 @@
 
 This is the account/site registration and environment checklist for the ECO client Pages sites. The Pages sites use one shared GitHub sign-in Worker; do not create or store a separate OAuth secret for each client.
 
+## New client onboarding workflow
+
+```mermaid
+flowchart TD
+    A["Create GitHub account and Pages repository"] --> B["Choose the exact HTTPS Pages origin and site ID"]
+    B --> C["Register origin and owner in Worker SITE_OWNER_BY_ORIGIN"]
+    C --> D["Register account and repository in Worker PUBLIC_BADGE_ACCOUNTS"]
+    B --> E["Register site ID, GitHub login, origin, and repo owner in ECO public-contribution-sites"]
+    B --> F["Add account to each maintained SocialFollowWidget NETWORK_SITES list"]
+    B --> G["Set only optional Pages Actions variables used by that repo"]
+    D --> H["Deploy shared Worker"]
+    E --> I["Deploy ECO app"]
+    F --> J["Build and deploy Pages site"]
+    G --> J
+    H --> K["Verify OAuth, CORS, badges, and contributions"]
+    I --> K
+    J --> K
+```
+
+## Sign-in and public data flow
+
+```mermaid
+flowchart LR
+    subgraph ClientLogin["Client Pages GitHub sign-in"]
+        Visitor["Visitor"] --> Pages["Client GitHub Pages site"]
+        Pages -->|"Sign in with GitHub"| Worker["Shared Cloudflare auth Worker"]
+        Worker -->|"OAuth authorization"| GitHub["GitHub"]
+        GitHub -->|"OAuth callback"| Worker
+        Worker --> D1["Cloudflare D1 AUTH_DB"]
+        Worker -->|"Return to site with auth session"| Pages
+        Pages -->|"Social overview / follow requests"| Worker
+    end
+
+    subgraph PublicData["Public badge and contribution data"]
+        Pages -->|"client-badges / client-contributions"| EcoAPI["ECO app API at 0661619230.com"]
+        EcoAPI --> EcoDB["ECO account database"]
+        EcoAPI --> GitHubAPI["GitHub public profile and contribution APIs"]
+        EcoDB --> Badge["Registered-account badge status"]
+        GitHubAPI --> Badge
+    end
+
+    subgraph EcoLogin["Separate ECO app sign-in"]
+        EcoVisitor["Visitor"] --> EcoSite["ECO app at 0661619230.com"]
+        EcoSite -->|"ECO OAuth callback"| GitHub
+        GitHub --> EcoSite
+        EcoSite --> EcoDB
+    end
+```
+
+The two sign-in flows are separate: client Pages use the shared Worker callback; the ECO app uses `https://0661619230.com/api/auth/oauth/github/callback`.
+
 ## Client accounts and sites
 
 | Client/site ID | GitHub account | Pages URL | GitHub repository | Per-site login environment |
