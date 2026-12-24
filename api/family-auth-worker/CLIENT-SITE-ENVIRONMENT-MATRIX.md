@@ -72,6 +72,274 @@ The two sign-in flows are separate: client Pages use the shared Worker callback;
 
 The `https://0661619230.github.io` user-page URL was reported as not found. The numeric account's project site is hosted under `simoouahbighalinoa.github.io`; its host-owner mapping and ECO contribution site ID are distinct.
 
+## Comic-strip setup walkthroughs
+
+Follow the panels from left to right. In every diagram, “confirm/add registry” means the exact site origin and login must be in the Worker, the site ID must be in the ECO app registry, and the account must be in `NETWORK_SITES`. Existing sites should already be registered; add entries only when they are missing or when creating a new client.
+
+### 1. Numeric account project site — `0661619230`
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @simoouahbiGHALINOA to manage this repo"]) --> B["📦 2. Open repo<br/>simoouahbiGHALINOA/0661619230.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: simoouahbighalinoa.github.io/0661619230.github.io/"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use the shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>ECO site ID is 0661619230; host owner is Simo"]
+    F --> G["🚀 7. Build and deploy<br/>Use this repo's Pages workflow"]
+    G --> H(["✅ 8. Test<br/>Open the project URL; test GitHub sign-in and public data"])
+    H --> X["💬 If broken<br/>Check origin mapping and ECO site ID"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 2. ADALIGO
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @ADALIGO"]) --> B["📦 2. Open repo<br/>ADALIGO/ADALIGO.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: adaligo.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @ADALIGO in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 3. ADAMGHALIOUAHBI
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @ADAMGHALIOUAHBI"]) --> B["📦 2. Open repo<br/>ADAMGHALIOUAHBI/AdamGhaliOuahbi.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: adamghaliouahbi.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @ADAMGHALIOUAHBI in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 4. brandysocialsae
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @brandysocialsae"]) --> B["📦 2. Open repo<br/>brandysocialsae/brandysocialsae.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: brandysocialsae.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @brandysocialsae in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 5. KhadijaChahmoud
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @KhadijaChahmoud"]) --> B["📦 2. Open repo<br/>KhadijaChahmoud/KhadijaChahmoud.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: khadijachahmoud.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @KhadijaChahmoud in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 6. KhadijaDaughter
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @KhadijaDaughter"]) --> B["📦 2. Open repo<br/>KhadijaDaughter/KhadijaDaughter.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: khadijadaughter.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @KhadijaDaughter in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 7. KhadijaSon
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @khadijaSon"]) --> B["📦 2. Open repo<br/>khadijaSon/khadijaSon.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: khadijason.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @khadijaSon in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 8. Marociasong
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @Marociasong"]) --> B["📦 2. Open repo<br/>Marociasong/Marociasong.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: marociasong.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @Marociasong in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 9. NoaOuahbi
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @NoaOuahbi"]) --> B["📦 2. Open repo<br/>NoaOuahbi/NoaOuahbi.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: noaouahbi.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @NoaOuahbi in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 10. simoouahbi
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @simoouahbi"]) --> B["📦 2. Open repo<br/>simoouahbi/simoouahbi.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: simoouahbi.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @simoouahbi in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 11. simoouahbiGHALINOA
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @simoouahbiGHALINOA"]) --> B["📦 2. Open repo<br/>simoouahbiGHALINOA/simoouahbiGHALINOA.github.io"]
+    B --> C["🌐 3. Check Pages<br/>URL: simoouahbighalinoa.github.io"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @simoouahbiGHALINOA in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
+### 12. ECOSYSTEM-0661619230
+
+```mermaid
+flowchart LR
+    A(["🎬 1. Sign in<br/>Use @ECOSYSTEM-0661619230"]) --> B["📦 2. Open repo<br/>ECOSYSTEM-0661619230/ECOSYSTEM-0661619230.github.io"]
+    B --> C["🌐 3. Add Pages workflow<br/>This local copy has no pages.yml yet; deploy from GitHub Actions"]
+    C --> D["⚙️ 4. Set optional Actions vars<br/>Use shared Worker value from the table above"]
+    D --> E["🔒 5. Keep it safe<br/>No per-site OAuth secret; VITE values are public"]
+    E --> F["🧩 6. Confirm registrations<br/>Origin + @ECOSYSTEM-0661619230 in Worker, ECO registry, and NETWORK_SITES"]
+    F --> G["🚀 7. Build and deploy<br/>Run the new Pages workflow; wait for green checks"]
+    G --> H(["✅ 8. Test<br/>Open site; try GitHub sign-in, badges, and contributions"])
+    H --> X["💬 If broken<br/>Check origin, site ID, and API responses"]
+    classDef panel fill:#fff1c7,stroke:#bd7200,stroke-width:2px,color:#282018
+    classDef step fill:#e9f4ff,stroke:#3476a8,stroke-width:2px,color:#172a38
+    classDef done fill:#e5f8e9,stroke:#378149,stroke-width:2px,color:#18351e
+    classDef note fill:#ffe5e5,stroke:#b33,stroke-width:2px,color:#401818
+    class A panel
+    class B,C,D,E,F,G step
+    class H done
+    class X note
+```
+
 ## Pages build variables and secrets
 
 Set these in a repository's **Settings → Secrets and variables → Actions** only when its workflow uses them. `VITE_*` variables are embedded in public JavaScript and must never contain secrets.
