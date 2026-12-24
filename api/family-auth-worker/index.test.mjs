@@ -344,6 +344,7 @@ test('CORS allows all registered site clients and rejects unrelated origins', as
     'https://simoouahbighalinoa.github.io',
     'https://0661619230.com',
     'https://0661619230.github.io',
+    'https://ecosystem-0661619230.github.io',
   ]) {
     const response = await handleRequest(new Request('https://auth.example.workers.dev/api/auth/me', {
       method: 'OPTIONS',
@@ -372,6 +373,7 @@ test('every registered site origin resolves to its GitHub repository owner', asy
   const siteOwners = [
     ['https://0661619230.com', 'simoouahbiGHALINOA'],
     ['https://0661619230.github.io', 'simoouahbiGHALINOA'],
+    ['https://ecosystem-0661619230.github.io', 'ECOSYSTEM-0661619230'],
     ['https://adaligo.github.io', 'ADALIGO'],
     ['https://adamghaliouahbi.github.io', 'ADAMGHALIOUAHBI'],
     ['https://brandysocialsae.github.io', 'brandysocialsae'],
@@ -572,9 +574,14 @@ test('public client badge endpoint verifies organization, Ecosystem, and GitHub 
     const adaligo = payload.accounts.find(({ username }) => username === 'ADALIGO');
     const noa = payload.accounts.find(({ username }) => username === 'NoaOuahbi');
     const simoouahbi = payload.accounts.find(({ username }) => username === 'simoouahbi');
+    const ecosystemClient = payload.accounts.find(({ username }) => username === 'ECOSYSTEM-0661619230');
 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://adaligo.github.io');
+    assert.equal(
+      ecosystemClient.repositoryUrl,
+      'https://github.com/ECOSYSTEM-0661619230/ECOSYSTEM-0661619230.github.io',
+    );
     assert.equal(adaligo.avatarUrl, 'https://avatars.githubusercontent.com/u/1?v=4');
     assert.equal(adaligo.badges.organization, 'verified');
     assert.equal(adaligo.badges.github, 'confirmed');

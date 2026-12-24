@@ -8,6 +8,7 @@ const NOA_ORIGIN = 'https://noaouahbi.github.io';
 const ADAM_ORIGIN = 'https://adamghaliouahbi.github.io';
 const ECOSYSTEM_ORIGIN = 'https://0661619230.com';
 const ECOSYSTEM_PAGES_ORIGIN = 'https://0661619230.github.io';
+const ECOSYSTEM_CLIENT_ORIGIN = 'https://ecosystem-0661619230.github.io';
 const PROJECT_SITE_RETURN_URL = 'https://simoouahbighalinoa.github.io/0661619230.github.io/';
 const SITE_OWNER_BY_ORIGIN = new Map([
   ['https://adaligo.github.io', 'ADALIGO'],
@@ -21,6 +22,7 @@ const SITE_OWNER_BY_ORIGIN = new Map([
   [PARENT_ORIGIN, 'simoouahbi'],
   [ECOSYSTEM_ORIGIN, 'simoouahbiGHALINOA'],
   [ECOSYSTEM_PAGES_ORIGIN, 'simoouahbiGHALINOA'],
+  [ECOSYSTEM_CLIENT_ORIGIN, 'ECOSYSTEM-0661619230'],
   ['https://simoouahbighalinoa.github.io', 'simoouahbiGHALINOA'],
 ]);
 const ORGANIZATION_PROJECT_SITE_OWNERS = new Map([
@@ -50,6 +52,7 @@ const PUBLIC_BADGE_ACCOUNTS = [
   { githubUsername: 'ADALIGO', githubRepository: 'ADALIGO/ADALIGO.github.io' },
   { githubUsername: 'ADAMGHALIOUAHBI', githubRepository: 'AdamGhaliouahbi/AdamGhaliouahbi.github.io' },
   { githubUsername: 'brandysocialsae', githubRepository: 'brandysocialsae/brandysocialsae.github.io' },
+  { githubUsername: 'ECOSYSTEM-0661619230', githubRepository: 'ECOSYSTEM-0661619230/ECOSYSTEM-0661619230.github.io' },
   { githubUsername: 'KhadijaChahmoud', githubRepository: 'KhadijaChahmoud/KhadijaChahmoud.github.io' },
   { githubUsername: 'KhadijaDaughter', githubRepository: 'KhadijaDaughter/KhadijaDaughter.github.io' },
   { githubUsername: 'KhadijaSon', githubRepository: 'khadijaSon/KhadijaSon.github.io' },
