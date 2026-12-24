@@ -2,6 +2,8 @@
 
 This Cloudflare Worker provides GitHub sign-in and the shared follow-request service for the separate GitHub Pages repositories below. Do not deploy it with the repository-root `wrangler.jsonc`; that file belongs to the existing music-sync Worker.
 
+See [CLIENT-SITE-ENVIRONMENT-MATRIX.md](./CLIENT-SITE-ENVIRONMENT-MATRIX.md) for the account-by-account site list, environment values, and the checklist for adding a new client.
+
 Each standalone site origin is mapped to its repository owner's GitHub account. The organization mirrors share `https://0661619230.github.io`; their widgets identify the requested project site with `X-Client-Site`, which is restricted to registered account logins. All registered network owners can sign in on every listed site. Follow requests target the mapped site owner, and only that owner can accept or decline a request.
 
 | Site | Owner | Allowed sign-ins |
