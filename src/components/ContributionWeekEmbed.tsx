@@ -220,6 +220,111 @@ export default function ContributionWeekEmbed({
           .eco-contribution-status[aria-busy="true"] svg { animation: eco-contribution-spin 1s linear infinite; }
           @keyframes eco-contribution-spin { to { transform: rotate(360deg); } }
         }
+        @media (max-width: 1199.98px) {
+          :root {
+            --header-total-height: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 62px);
+          }
+          .eco-header {
+            flex-wrap: wrap;
+            align-content: flex-start;
+            height: var(--header-total-height);
+            gap: 0;
+          }
+          .eco-header > .eco-contribution-widget-shell {
+            display: flex !important;
+            order: 1;
+            flex: 0 0 100%;
+            width: 100%;
+            min-width: 0;
+            max-width: none;
+            height: 60px;
+            margin: 0;
+            padding: 0 0.25rem 0.25rem;
+          }
+          .eco-contribution-header {
+            display: grid;
+            grid-template-columns: auto auto minmax(0, 1fr) auto;
+            grid-template-rows: 18px 30px;
+            gap: 1px 0.35rem;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            padding: 0 0.35rem;
+            border: 1px solid var(--border);
+            border-radius: 0.55rem;
+            background: var(--bg-raised, rgba(11, 13, 19, 0.94));
+            color: var(--text);
+            box-shadow: 0 0 8px var(--accent-glow, rgba(43, 159, 181, 0.2));
+          }
+          .eco-contribution-label {
+            grid-column: 1;
+            grid-row: 1;
+            font-size: 8px;
+            font-weight: 700;
+            white-space: nowrap;
+          }
+          .eco-contribution-sources {
+            display: grid;
+            grid-column: 2;
+            grid-row: 1;
+            gap: 2px;
+            font-size: 7px;
+            line-height: 1;
+            white-space: nowrap;
+          }
+          .eco-contribution-source-eco { color: var(--accent); }
+          .eco-contribution-source-github { color: #aeb8ff; }
+          .eco-contribution-days {
+            display: grid;
+            grid-column: 1 / -1;
+            grid-row: 2;
+            min-width: 0;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 2px;
+          }
+          .eco-contribution-day {
+            display: grid;
+            min-width: 0;
+            height: 28px;
+            grid-template-rows: 1fr 1fr;
+            align-items: center;
+            justify-items: center;
+            border: 1px solid var(--border);
+            border-radius: 0.3rem;
+            background: rgba(255, 255, 255, 0.04);
+            line-height: 1;
+            white-space: nowrap;
+          }
+          .eco-contribution-day-name { font-size: 7px; }
+          .eco-contribution-day-counts {
+            display: flex;
+            gap: 2px;
+            font-size: 7px;
+            font-weight: 700;
+          }
+          .eco-contribution-status {
+            grid-column: 4;
+            grid-row: 1;
+            justify-self: end;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: ${loadError ? '#ff4d5e' : 'inherit'};
+            cursor: pointer;
+          }
+          .eco-contribution-status:disabled { cursor: wait; opacity: 0.7; }
+          .eco-contribution-status:focus-visible {
+            outline: 2px solid var(--text);
+            outline-offset: 2px;
+          }
+          .eco-contribution-status[aria-busy="true"] svg { animation: eco-contribution-spin 1s linear infinite; }
+        }
+        @media (max-width: 950px) {
+          .eco-header .header-nav { display: none; }
+        }
         @media (prefers-reduced-motion: reduce) {
           .eco-contribution-status[aria-busy="true"] svg { animation: none; }
         }
