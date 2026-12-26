@@ -206,7 +206,6 @@ function HomePage() {
             <a className="primary-button logo-button hero-cta" href="https://0661619230.com/protected-users/account"><ThemeModeIcon /> 0661619230.com <ArrowUpRight size={16} /></a>
             <a className="secondary-button hero-cta" href={PROFILE_URL} target="_blank" rel="noreferrer"><Github size={16} /> GitHub profile <ArrowUpRight size={15} /></a>
             <a className="secondary-button hero-cta" href="/about.html"><Info size={16} /> About <ArrowUpRight size={15} /></a>
-            <a className="secondary-button hero-cta" href="/music.html"><AudioLines size={16} /> Music <ArrowUpRight size={15} /></a>
           </div>
            <SocialFollowWidget />
           <p className="hero-caption">Personal portfolio · creative projects · stories in progress</p>

@@ -200,7 +200,7 @@ export function AccountBadges({
               : 'https://stars.github.com/profiles'
             : kind === 'ecosystem' &&
                 (account?.badges.ecosystem === 'verified' || account?.badges.ecosystem === 'member')
-              ? `https://0661619230.com/protected-users/accounts/${encodeURIComponent(username)}`
+              ? `https://0661619230.com/u/${encodeURIComponent(username)}`
               : undefined;
         const content = (
           <>
