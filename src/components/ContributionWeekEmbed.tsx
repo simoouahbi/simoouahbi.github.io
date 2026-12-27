@@ -2,38 +2,78 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw } from 'lucide-react';
 
+interface GitHubContributionActivity {
+  kind: 'commit' | 'pullRequest' | 'githubIssue';
+  label: string;
+  count: number;
+  repository?: string;
+  url?: string;
+}
+
 interface ContributionDay {
   date: string;
   ecosystem: number;
   github?: number;
+  activities?: GitHubContributionActivity[];
 }
 
 interface ContributionData {
   generatedAt: string;
+  ecosystemAvailable?: boolean;
   githubAvailable?: boolean;
   days: ContributionDay[];
 }
 
 const PUBLIC_CONTRIBUTION_API_BASE_URL = 'https://0661619230.com';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isGitHubUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    return new URL(value).origin === 'https://github.com';
+  } catch {
+    return false;
+  }
+}
+
+function isGitHubContributionActivity(value: unknown): value is GitHubContributionActivity {
+  return (
+    isRecord(value) &&
+    ['commit', 'pullRequest', 'githubIssue'].includes(String(value.kind)) &&
+    typeof value.label === 'string' &&
+    Number.isInteger(value.count) &&
+    Number(value.count) > 0 &&
+    (value.repository === undefined || typeof value.repository === 'string') &&
+    (value.url === undefined || isGitHubUrl(value.url))
+  );
+}
+
 export function isContributionData(value: unknown): value is ContributionData {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
+  if (!isRecord(value)) return false;
+  const candidate = value;
   return (
     typeof candidate.generatedAt === 'string' &&
+    (candidate.ecosystemAvailable === undefined ||
+      typeof candidate.ecosystemAvailable === 'boolean') &&
     (candidate.githubAvailable === undefined || typeof candidate.githubAvailable === 'boolean') &&
     Array.isArray(candidate.days) &&
     candidate.days.length === 7 &&
     candidate.days.every((day) => {
-      if (typeof day !== 'object' || day === null) return false;
-      const contribution = day as Record<string, unknown>;
+      if (!isRecord(day)) return false;
+      const contribution = day;
       return (
         typeof contribution.date === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(contribution.date) &&
         Number.isInteger(contribution.ecosystem) &&
         Number(contribution.ecosystem) >= 0 &&
         (contribution.github === undefined ||
-          (Number.isInteger(contribution.github) && Number(contribution.github) >= 0))
+          (Number.isInteger(contribution.github) && Number(contribution.github) >= 0)) &&
+        (contribution.activities === undefined ||
+          (Array.isArray(contribution.activities) &&
+            contribution.activities.every(isGitHubContributionActivity)))
       );
     })
   );
@@ -42,22 +82,21 @@ export function isContributionData(value: unknown): value is ContributionData {
 function hasGitHubData(data: ContributionData | null): boolean {
   return Boolean(
     data &&
-      data.githubAvailable !== false &&
-      data.days.every((day) => Number.isInteger(day.github) && Number(day.github) >= 0),
+    data.githubAvailable !== false &&
+    data.days.every((day) => Number.isInteger(day.github) && Number(day.github) >= 0),
   );
 }
 
-export default function ContributionWeekEmbed({
-  site,
-}: {
-  site: string;
-}) {
+export default function ContributionWeekEmbed({ site }: { site: string }) {
   const [data, setData] = useState<ContributionData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshRequest, setRefreshRequest] = useState({ key: 0, force: false });
   const [headerElement, setHeaderElement] = useState<HTMLElement | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const githubAvailable = hasGitHubData(data);
+  const ecosystemAvailable = Boolean(data && data.ecosystemAvailable !== false);
+  const selectedDay = data?.days.find((day) => day.date === selectedDate);
   const statusLabel = loadError
     ? data
       ? 'Refresh failed'
@@ -128,6 +167,59 @@ export default function ContributionWeekEmbed({
         <>
           <style>{`
         .eco-contribution-widget-shell { display: none !important; }
+            .eco-contribution-widget-shell { position: relative; }
+            .eco-contribution-header { overflow: visible; }
+            .eco-contribution-day {
+              width: 100%;
+              padding: 0;
+              color: inherit;
+              font-family: inherit;
+              cursor: pointer;
+            }
+            .eco-contribution-day:disabled { cursor: default; }
+            .eco-contribution-day:focus-visible {
+              outline: 2px solid var(--text);
+              outline-offset: 2px;
+            }
+            .eco-contribution-details {
+              position: absolute;
+              z-index: 1000;
+              top: calc(100% + 0.25rem);
+              right: 0;
+              width: min(420px, calc(100vw - 1rem));
+              max-height: min(60vh, 380px);
+              overflow: auto;
+              padding: 0.75rem;
+              border: 1px solid var(--border);
+              border-radius: 0.55rem;
+              background: var(--bg-raised, #11151d);
+              color: var(--text);
+              box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+              font-size: 0.8rem;
+            }
+            .eco-contribution-details-heading {
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              gap: 0.5rem;
+              margin-bottom: 0.5rem;
+              font-weight: 700;
+            }
+            .eco-contribution-details-close {
+              border: 0;
+              background: transparent;
+              color: inherit;
+              cursor: pointer;
+            }
+            .eco-contribution-details-list {
+              display: grid;
+              gap: 0.45rem;
+              margin: 0;
+              padding: 0;
+              list-style: none;
+            }
+            .eco-contribution-details-list a { color: inherit; }
+            .eco-contribution-details-empty { margin: 0; opacity: 0.75; }
         @media (min-width: 1200px) {
           .eco-contribution-widget-shell {
             display: flex !important;
@@ -339,12 +431,17 @@ export default function ContributionWeekEmbed({
             >
               <span className="eco-contribution-label">Last 7 days</span>
               <div className="eco-contribution-sources" aria-label="Contribution sources">
-                <span className="eco-contribution-source-eco">{data ? 'ECO' : 'ECO unavailable'}</span>
+                <span className="eco-contribution-source-eco">
+                  {ecosystemAvailable ? 'ECO' : 'ECO unavailable'}
+                </span>
                 <span className="eco-contribution-source-github">
                   {githubAvailable ? 'GitHub' : 'GitHub unavailable'}
                 </span>
               </div>
-              <div className="eco-contribution-days" aria-label="Daily ECO and GitHub contributions">
+              <div
+                className="eco-contribution-days"
+                aria-label="Daily ECO and GitHub contributions"
+              >
                 {Array.from({ length: 7 }, (_, index) => {
                   const day = data?.days[index];
                   const date = day?.date;
@@ -357,29 +454,80 @@ export default function ContributionWeekEmbed({
                   const ecoCount = day ? String(day.ecosystem) : '—';
                   const githubCount = githubAvailable ? String(day?.github) : '—';
                   const description = date
-                    ? `${dayName}: ${ecoCount} ECO contributions; ${
+                    ? `${dayName}: ${
+                        ecosystemAvailable
+                          ? `${ecoCount} ECO contributions`
+                          : 'ECO activity unavailable'
+                      }; ${
                         githubAvailable
                           ? `${githubCount} GitHub contributions`
                           : 'GitHub contributions unavailable'
                       }`
                     : 'Contribution data unavailable';
                   return (
-                    <span
+                    <button
+                      type="button"
                       className="eco-contribution-day"
                       key={date ?? index}
                       aria-label={description}
                       title={description}
+                      aria-expanded={selectedDate === date}
+                      aria-controls={`eco-contribution-details-${site}`}
+                      disabled={!date}
+                      onClick={() =>
+                        date && setSelectedDate((current) => (current === date ? null : date))
+                      }
                     >
                       <span className="eco-contribution-day-name">{dayName}</span>
                       <span className="eco-contribution-day-counts">
-                        <span className="eco-contribution-day-eco">{ecoCount}</span>
+                        <span className="eco-contribution-day-eco">
+                          {ecosystemAvailable ? ecoCount : '—'}
+                        </span>
                         <span aria-hidden="true">/</span>
                         <span className="eco-contribution-day-github">{githubCount}</span>
                       </span>
-                    </span>
+                    </button>
                   );
                 })}
               </div>
+              {selectedDay && (
+                <section
+                  className="eco-contribution-details"
+                  id={`eco-contribution-details-${site}`}
+                  aria-label={`Public GitHub activity for ${selectedDay.date}`}
+                >
+                  <div className="eco-contribution-details-heading">
+                    <span>GitHub activity · {selectedDay.date}</span>
+                    <button
+                      type="button"
+                      className="eco-contribution-details-close"
+                      aria-label="Close GitHub activity details"
+                      onClick={() => setSelectedDate(null)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {selectedDay.activities?.length ? (
+                    <ul className="eco-contribution-details-list">
+                      {selectedDay.activities.map((activity, index) => (
+                        <li key={`${activity.kind}-${activity.url ?? activity.label}-${index}`}>
+                          {activity.url ? (
+                            <a href={activity.url} target="_blank" rel="noreferrer">
+                              {activity.label}
+                            </a>
+                          ) : (
+                            activity.label
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="eco-contribution-details-empty">
+                      No public GitHub activity details for this day.
+                    </p>
+                  )}
+                </section>
+              )}
               <button
                 type="button"
                 className="eco-contribution-status"
@@ -394,7 +542,10 @@ export default function ContributionWeekEmbed({
                 <RefreshCw size={13} aria-hidden="true" />
               </button>
               <span className="visually-hidden" role="status" aria-live="polite">
-                {statusLabel}. {githubAvailable ? 'GitHub contributions available.' : 'GitHub contributions unavailable.'}
+                {statusLabel}.{' '}
+                {githubAvailable
+                  ? 'GitHub contributions available.'
+                  : 'GitHub contributions unavailable.'}
               </span>
             </div>
           </div>
