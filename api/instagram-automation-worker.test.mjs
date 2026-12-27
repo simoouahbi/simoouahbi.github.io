@@ -314,6 +314,53 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
   }
 });
 
+test('OAuth token failures log Meta error identifiers without credentials or messages', async () => {
+  const { env, ctx } = createEnvironment();
+  await oauthState(ctx);
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  const logs = [];
+  globalThis.fetch = async () =>
+    Response.json(
+      {
+        error: {
+          message: 'Sensitive details should not be logged.',
+          type: 'OAuthException',
+          code: 190,
+          error_subcode: 123,
+          fbtrace_id: 'meta-trace-123',
+        },
+      },
+      { status: 400 },
+    );
+  console.error = (...args) => logs.push(args);
+
+  try {
+    const callback = await new InstagramAutomationStore(ctx, env).fetch(
+      new Request(
+        'https://instagram-automation-store/oauth/callback?state=valid-state&code=private-auth-code',
+      ),
+    );
+    assert.match(callback.headers.get('Location'), /instagram=token_exchange_failed/);
+    assert.deepEqual(logs, [
+      [
+        'Instagram OAuth token exchange failed.',
+        400,
+        {
+          type: 'OAuthException',
+          code: 190,
+          subcode: 123,
+          fbtraceId: 'meta-trace-123',
+        },
+      ],
+    ]);
+    assert.doesNotMatch(JSON.stringify(logs), /private-auth-code|test-meta-app-secret|Sensitive details/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});
+
 test('settings endpoints require a session and daily schedules need multiple HTTPS images', async () => {
   const { env, ctx } = createEnvironment();
   const unauthorized = await worker.fetch(
