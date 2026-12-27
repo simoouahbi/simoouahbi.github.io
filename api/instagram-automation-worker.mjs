@@ -565,6 +565,7 @@ export class InstagramAutomationStore {
     const tokenUrl = new URL(`${graphApiBase(this.env)}/oauth/access_token`);
     tokenUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
     tokenUrl.searchParams.set('client_secret', this.env.INSTAGRAM_CLIENT_SECRET);
+    tokenUrl.searchParams.set('redirect_uri', storedState.redirectUri);
     tokenUrl.searchParams.set('code', code);
     const tokenResponse = await fetch(tokenUrl);
     const tokenPayload = await tokenResponse.json();

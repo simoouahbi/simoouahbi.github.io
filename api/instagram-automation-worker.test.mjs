@@ -7,6 +7,10 @@ import worker, { InstagramAutomationStore } from './instagram-automation-worker.
 
 const origin = 'https://simoouahbi.github.io';
 const secondaryOrigin = 'https://simoouahbighalinoa.github.io';
+const additionalClientOrigins = [
+  'https://0661619230.github.io',
+  'https://ecosystem-0661619230.github.io',
+];
 const ownerSessionToken = 'test-instagram-owner-session';
 const encryptionKey = Buffer.alloc(32, 9).toString('base64');
 
@@ -38,7 +42,7 @@ class MemoryStorage {
 function createEnvironment(overrides = {}) {
   const ctx = { storage: new MemoryStorage() };
   const env = {
-    ALLOWED_ORIGINS: `${origin},${secondaryOrigin}`,
+    ALLOWED_ORIGINS: [origin, secondaryOrigin, ...additionalClientOrigins].join(','),
     FRONTEND_URL: origin,
     INSTAGRAM_CLIENT_ID: 'test-meta-app-id',
     INSTAGRAM_CLIENT_SECRET: 'test-meta-app-secret',
@@ -112,6 +116,21 @@ test('API enforces allowed origins and answers CORS preflight', async () => {
   );
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
+});
+
+test('OAuth start accepts the remaining client site origins', async () => {
+  const { env } = createEnvironment();
+  for (const clientOrigin of additionalClientOrigins) {
+    const response = await worker.fetch(
+      apiRequest('/api/instagram/oauth/start', {
+        method: 'POST',
+        token: null,
+        headers: { Origin: clientOrigin },
+      }),
+      env,
+    );
+    assert.equal(response.status, 200, clientOrigin);
+  }
 });
 
 test('OAuth start requires Meta application credentials', async () => {
@@ -218,9 +237,11 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
   await oauthState(ctx, 'account-one-state', secondaryOrigin);
   await oauthState(ctx, 'account-two-state');
   const originalFetch = globalThis.fetch;
+  const tokenExchangeUrls = [];
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.pathname === '/v27.0/oauth/access_token') {
+      tokenExchangeUrls.push(url);
       const accountNumber = url.searchParams.get('code').endsWith('one') ? 'one' : 'two';
       return Response.json({ access_token: `bisu-token-${accountNumber}` });
     }
@@ -258,6 +279,11 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
       .get('instagram-session');
     assert.ok(firstToken);
     assert.ok(secondToken);
+    assert.equal(tokenExchangeUrls.length, 2);
+    assert.deepEqual(
+      tokenExchangeUrls.map((url) => url.searchParams.get('redirect_uri')),
+      ['https://worker.example/oauth/callback', 'https://worker.example/oauth/callback'],
+    );
     assert.equal(new URL(firstCallback.headers.get('Location')).origin, secondaryOrigin);
     assert.notEqual(firstToken, secondToken);
 
