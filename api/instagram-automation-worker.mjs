@@ -565,11 +565,20 @@ export class InstagramAutomationStore {
     const tokenUrl = new URL(`${graphApiBase(this.env)}/oauth/access_token`);
     tokenUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
     tokenUrl.searchParams.set('client_secret', this.env.INSTAGRAM_CLIENT_SECRET);
+    tokenUrl.searchParams.set('redirect_uri', storedState.redirectUri);
     tokenUrl.searchParams.set('code', code);
     const tokenResponse = await fetch(tokenUrl);
     const tokenPayload = await tokenResponse.json();
     if (!tokenResponse.ok || typeof tokenPayload.access_token !== 'string') {
-      console.error('Instagram OAuth token exchange failed.', tokenResponse.status);
+      const metaError = tokenPayload.error;
+      const diagnostics = {};
+      if (typeof metaError?.type === 'string') diagnostics.type = metaError.type.slice(0, 80);
+      if (Number.isInteger(metaError?.code)) diagnostics.code = metaError.code;
+      if (Number.isInteger(metaError?.error_subcode)) diagnostics.subcode = metaError.error_subcode;
+      if (typeof metaError?.fbtrace_id === 'string') {
+        diagnostics.fbtraceId = metaError.fbtrace_id.slice(0, 80);
+      }
+      console.error('Instagram OAuth token exchange failed.', tokenResponse.status, diagnostics);
       return status('token_exchange_failed');
     }
 
