@@ -6,6 +6,7 @@ import {
   getAccountAvatarUrl,
   useClientAccountBadges,
 } from './ClientAccountBadges';
+import { NETWORK_SITES } from '../socialNetwork';
 
 export const FAMILY_AUTH_API_BASE_URL = (
   import.meta.env.VITE_FAMILY_AUTH_API_URL?.trim()
@@ -14,19 +15,6 @@ export const FAMILY_AUTH_API_BASE_URL = (
 
 const API_BASE = FAMILY_AUTH_API_BASE_URL;
 const REQUEST_REFRESH_INTERVAL_MS = 30_000;
-const NETWORK_SITES = [
-  { login: 'ADALIGO', label: 'ADALIGO', url: 'https://adaligo.github.io/', repositoryUrl: 'https://github.com/ADALIGO/ADALIGO.github.io' },
-  { login: 'ADAMGHALIOUAHBI', label: 'Adam Ghaliouahbi', url: 'https://adamghaliouahbi.github.io/', repositoryUrl: 'https://github.com/ADAMGHALIOUAHBI/AdamGhaliOuahbi.github.io' },
-  { login: 'brandysocialsae', label: 'Brandy Socials', url: 'https://brandysocialsae.github.io/', repositoryUrl: 'https://github.com/brandysocialsae/brandysocialsae.github.io' },
-  { login: 'KhadijaChahmoud', label: 'Khadija Chahmoud', url: 'https://khadijachahmoud.github.io/', repositoryUrl: 'https://github.com/KhadijaChahmoud/KhadijaChahmoud.github.io' },
-  { login: 'KhadijaDaughter', label: 'Khadija Daughter', url: 'https://khadijadaughter.github.io/', repositoryUrl: 'https://github.com/KhadijaDaughter/KhadijaDaughter.github.io' },
-  { login: 'khadijaSon', label: 'Khadija Son', url: 'https://khadijason.github.io/', repositoryUrl: 'https://github.com/khadijaSon/KhadijaSon.github.io' },
-  { login: 'Marociasong', label: 'Marocia Song', url: 'https://marociasong.github.io/', repositoryUrl: 'https://github.com/Marociasong/Marociasong.github.io' },
-  { login: 'NoaOuahbi', label: 'Noa Ouahbi', url: 'https://noaouahbi.github.io/', repositoryUrl: 'https://github.com/NoaOuahbi/NoaOuahbi.github.io' },
-  { login: 'simoouahbi', label: 'Simoouahbi', url: 'https://simoouahbi.github.io/', repositoryUrl: 'https://github.com/simoouahbi/simoouahbi.github.io' },
-  { login: 'simoouahbiGHALINOA', label: 'Simoouahbi GHALINOA', url: 'https://simoouahbighalinoa.github.io/', repositoryUrl: 'https://github.com/simoouahbiGHALINOA/simoouahbiGHALINOA.github.io' },
-  { login: 'ECOSYSTEM-0661619230', label: 'ECOSYSTEM-0661619230', url: 'https://ecosystem-0661619230.github.io/', repositoryUrl: 'https://github.com/ECOSYSTEM-0661619230/ECOSYSTEM-0661619230.github.io' },
-];
 const ORGANIZATION_PROJECT_OWNER_BY_REPO: Record<string, string> = {
   'ecosystem_adaligo.github.io': 'ADALIGO',
   'ecosystem_adamghaliouahbi.github.io': 'ADAMGHALIOUAHBI',
@@ -104,8 +92,8 @@ function PersonList({
   badgeLoading: boolean;
 }) {
   return (
-    <section className="social-follow-list" aria-label={title}>
-      <h4>{title} <span>{people.length}</span></h4>
+    <details className="social-follow-list" aria-label={title}>
+      <summary><span>{title}</span><span>{people.length}</span></summary>
       {people.length === 0 ? (
         <p className="social-follow-empty">No {title.toLowerCase()} yet.</p>
       ) : (
@@ -135,7 +123,7 @@ function PersonList({
           ))}
         </ul>
       )}
-    </section>
+    </details>
   );
 }
 
@@ -219,11 +207,6 @@ function SocialFollowWidgetContent() {
   };
 
   const loginUrl = `${API_BASE}/auth/github?return_to=${encodeURIComponent(`${window.location.origin}${window.location.pathname}`)}`;
-  const sitesToBrowse = NETWORK_SITES.filter((site) =>
-    site.login.toLowerCase() !== overview?.target.login.toLowerCase()
-    && site.login.toLowerCase() !== overview?.viewer?.username.toLowerCase(),
-  );
-
   return (
     <section className="social-follow-widget" aria-labelledby="social-follow-title">
       <div className="social-follow-heading">
@@ -231,7 +214,7 @@ function SocialFollowWidgetContent() {
           <h3 id="social-follow-title">{isOwner ? 'Your follow network' : 'Follow this site'}</h3>
           <p>{overview
             ? isOwner
-              ? `You own this site as @${overview.target.login}. Choose another site below to follow its owner.`
+              ? `You own this site as @${overview.target.login}. Choose a site from the trusted-friends directory to follow its owner.`
               : `This site belongs to @${overview.target.login}; follow requests go to this account.`
             : 'Follow the owner of the site you are visiting in the shared repository network.'}</p>
           {overview?.viewer && (
@@ -382,39 +365,9 @@ function SocialFollowWidgetContent() {
           )}
         </div>
       )}
-      {overview && (
-        <details className="social-follow-discover" open>
-          <summary>Browse other sites to follow</summary>
-          <p>Open a site and send a request there; its owner can accept or decline.</p>
-          {sitesToBrowse.length === 0 ? (
-            <p className="social-follow-empty">No other registered sites are available.</p>
-          ) : (
-            <ul>
-              {sitesToBrowse.map((site) => (
-                <li key={site.login}>
-                  <a href={site.url}>
-                    <img
-                      src={getAccountAvatarUrl(
-                        badgesByUsername.get(site.login.toLowerCase()),
-                        null,
-                        site.login,
-                      )}
-                      alt=""
-                      loading="lazy"
-                    />
-                    <span>{site.label}</span>
-                  </a>
-                  <AccountBadges
-                    username={site.login}
-                    account={badgesByUsername.get(site.login.toLowerCase())}
-                    loading={badgeLoading}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </details>
-      )}
+      <a className="social-follow-directory-link secondary-button" href="trusted-friends.html">
+        Display more: trusted friends and social sites
+      </a>
     </section>
   );
 }

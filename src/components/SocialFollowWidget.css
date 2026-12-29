@@ -51,6 +51,8 @@
 .social-follow-widget button:disabled { cursor: wait; opacity: 0.7; }
 .social-follow-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; margin-top: 1rem; }
 .social-follow-list { min-width: 0; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.social-follow-list > summary { display: flex; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.83rem; font-weight: 650; }
+.social-follow-list > summary span:last-child { color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 .social-follow-list h4 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.55rem; font-size: 0.83rem; }
 .social-follow-list h4 span { color: var(--muted); font-size: 0.75rem; font-weight: 500; }
 .social-follow-list ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
@@ -73,6 +75,7 @@
 .social-follow-error { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-top: 0.7rem; color: #ff9a9a; font-size: 0.82rem; }
 .social-follow-error .secondary-button { min-height: 2.2rem; padding: 0.4rem 0.65rem; font-size: 0.75rem; }
 .social-follow-notice { margin: 0.65rem 0 0; color: var(--muted); font-size: 0.8rem; }
+.social-follow-directory-link { width: fit-content; max-width: 100%; margin-top: 0.9rem; text-decoration: none; }
 .social-follow-discover { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
 .social-follow-discover summary { cursor: pointer; font-size: 0.83rem; font-weight: 650; }
 .social-follow-discover > p { margin: 0.5rem 0; color: var(--muted); font-size: 0.78rem; }

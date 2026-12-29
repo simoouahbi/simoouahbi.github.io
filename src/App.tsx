@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import SocialFollowWidget from './components/SocialFollowWidget';
+import { SocialLinksMenu } from './components/SocialLinksMenu';
 import { EcoPreferencesPanel } from '@eco/browser-preferences/react';
 import { ECO_STORAGE_KEYS, readEcoCookie, setEcoCookie, writeSessionPreference } from './clientStorage';
 import {
@@ -32,6 +33,7 @@ import LanguageShowcase from './components/LanguageShowcase';
 import GitHubFollowButton from './components/GitHubFollowButton';
 import TimelineVideo from './components/TimelineVideo';
 import TimelinePage from './TimelinePage';
+import TrustedFriendsPage from './TrustedFriendsPage';
 import MusicPage from './MusicPage';
 import ProtectedUsersPage from './protectedUSERS_root_path_secure/ProtectedUsersPage';
 import InstagramAutomationPage from './InstagramAutomationPage';
@@ -206,6 +208,7 @@ function HomePage() {
             <a className="primary-button logo-button hero-cta" href="https://0661619230.com/protected-users/account"><ThemeModeIcon /> 0661619230.com <ArrowUpRight size={16} /></a>
             <a className="secondary-button hero-cta" href={PROFILE_URL} target="_blank" rel="noreferrer"><Github size={16} /> GitHub profile <ArrowUpRight size={15} /></a>
             <a className="secondary-button hero-cta" href="/about.html"><Info size={16} /> About <ArrowUpRight size={15} /></a>
+            <SocialLinksMenu />
           </div>
            <SocialFollowWidget />
           <p className="hero-caption">Personal portfolio · creative projects · stories in progress</p>
@@ -329,6 +332,7 @@ export default function App() {
     }
   });
   const isAbout = pathname.endsWith('/about.html');
+  const isTrustedFriends = pathname.endsWith('/trusted-friends.html');
   const isTimeline = pathname.endsWith('/timeline.html');
   const isMusic = pathname.endsWith('/music.html');
   const isInstagramAutomation = pathname.endsWith('/instagram-automation.html');
@@ -381,7 +385,9 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.title = isMusic
+    document.title = isTrustedFriends
+      ? 'Trusted Friends & Social Sites | Ecosystem'
+      : isMusic
       ? 'Music Library'
       : isProtectedUsers
       ? 'Protected Users | Simoouahbi'
@@ -401,7 +407,7 @@ export default function App() {
     } catch {
       // The selected theme remains active for this page even if storage is disabled.
     }
-  }, [isAbout, isInstagramAutomation, isMusic, isProtectedUsers, isRedditAutomation, isTimeline, theme]);
+  }, [isAbout, isInstagramAutomation, isMusic, isProtectedUsers, isRedditAutomation, isTimeline, isTrustedFriends, theme]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -451,7 +457,7 @@ export default function App() {
         />
         <div className="main-container">
           <EcoLeftSidebar open={leftOpen} onClose={() => closeSidebar('left')} />
-          {isRedditAutomation ? <RedditAutomationPage /> : isMusic ? <MusicPage /> : isInstagramAutomation ? <InstagramAutomationPage /> : isProtectedUsers ? <ProtectedUsersPage /> : isTimeline ? <TimelinePage /> : isAbout ? <AboutPage /> : <HomePage />}
+          {isTrustedFriends ? <TrustedFriendsPage /> : isRedditAutomation ? <RedditAutomationPage /> : isMusic ? <MusicPage /> : isInstagramAutomation ? <InstagramAutomationPage /> : isProtectedUsers ? <ProtectedUsersPage /> : isTimeline ? <TimelinePage /> : isAbout ? <AboutPage /> : <HomePage />}
           <EcoRightSidebar
             open={rightOpen}
             onClose={() => closeSidebar('right')}
