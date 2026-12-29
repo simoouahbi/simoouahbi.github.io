@@ -114,7 +114,6 @@
 ::selection { color: #fff; background: var(--accent); }
 .skip-link { background: var(--accent); }
 .brand-mark { border-color: var(--accent-border); background: var(--accent-soft); }
-.hero-avatar { border-color: var(--accent-border); }
 .gradient-text { background: linear-gradient(110deg, var(--accent-strong), var(--accent) 54%, var(--accent-strong)); -webkit-background-clip: text; background-clip: text; }
 .primary-button { background: var(--accent); box-shadow: 0 8px 26px var(--accent-glow); }
 .primary-button:hover { background: var(--accent-strong); }
@@ -144,7 +143,6 @@
   box-shadow: 0 0 2px var(--accent-strong), 0 0 8px var(--accent-glow), 0 8px 26px var(--accent-glow);
 }
 .music-tabs button[aria-pressed='true'] { box-shadow: 0 0 2px var(--accent-strong), 0 0 8px var(--accent-glow), inset 0 0 3px var(--accent-soft); }
-.hero-avatar { border-color: var(--accent-border); filter: drop-shadow(0 0 6px var(--accent-glow)); }
 .playlist-popover { border-color: var(--accent-border); filter: drop-shadow(0 0 8px var(--accent-glow)); }
 .gradient-text {
   display: inline-block;
@@ -266,8 +264,6 @@
   .hero-content > .eyebrow { order: 1; width: 100%; margin: 0; font-size: clamp(0.72rem, 2.8vw, 0.82rem); line-height: 1.3; }
   .hero-heading-row { display: contents; }
   .hero-heading-row h1 { order: 2; width: 100%; flex: none; margin: 0; text-align: center; }
-  .hero-avatar-button { order: 0; align-self: center; margin-bottom: 0; }
-  .hero-avatar { width: clamp(5rem, 22vw, 6rem); height: clamp(5rem, 22vw, 6rem); }
   .page-main > .hero-section > .hero-content h1 { order: 2; width: 100%; flex: none; margin: 0; font-size: clamp(1.6rem, 8vw, 2.5rem); line-height: 1.05; overflow-wrap: anywhere; text-align: center; }
   .about-hero { padding: 4rem 0 2rem; }
   .hero-content h1 > span:first-child { font-size: inherit; }
@@ -341,7 +337,6 @@
   .page-main > .hero-section .hero-subtitle { font-size: 0.9rem; line-height: 1.45; }
   .page-main > .hero-section .hero-actions { margin-top: 0.5rem; }
   .page-main > .hero-section .hero-caption { margin-top: 0.4rem; }
-  .page-main > .hero-section .hero-avatar { width: clamp(4.5rem, 12vh, 6rem); height: clamp(4.5rem, 12vh, 6rem); }
   .page-main > #ecosystem,
   .page-main > #ecosystem-source,
   .page-main > #languages,

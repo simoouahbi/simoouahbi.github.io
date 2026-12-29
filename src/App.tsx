@@ -39,7 +39,6 @@ import ProtectedUsersPage from './protectedUSERS_root_path_secure/ProtectedUsers
 import InstagramAutomationPage from './InstagramAutomationPage';
 import RedditAutomationPage from './RedditAutomationPage';
 import { PUBLIC_PLAYLIST } from './music/playlist';
-import simoAvatar from '../assets/SIMOAVATAR.jpeg';
 
 const ThreeBackground = lazy(() => import('./components/ThreeBackground'));
 
@@ -174,19 +173,6 @@ function EcoRightSidebar({
 }
 
 function HomePage() {
-  const [isAvatarOpen, setIsAvatarOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isAvatarOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsAvatarOpen(false);
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAvatarOpen]);
-
   return (
     <main id="main" className="page-main" tabIndex={-1}>
       <section className="hero-section">
@@ -194,14 +180,6 @@ function HomePage() {
           <p className="eyebrow">SIMOOUAHBI · PORTFOLIO</p>
           <div className="hero-heading-row">
             <h1>Hi, I’m <span>Simoouahbi.</span> I turn <span className="gradient-text">ideas into experiences.</span></h1>
-            <button
-              className="hero-avatar-button"
-              type="button"
-              onClick={() => setIsAvatarOpen(true)}
-              aria-label="Enlarge photo of Simoouahbi"
-            >
-              <img className="hero-avatar" src={simoAvatar} alt="Simoouahbi" />
-            </button>
           </div>
           <p className="hero-subtitle">A personal space for projects, stories, and future creative work.</p>
           <div className="hero-actions standardized-actions">
@@ -217,28 +195,6 @@ function HomePage() {
       <ContributionWeekEmbed
         site="simoouahbi"
       />
-      {isAvatarOpen && (
-        <div
-          className="avatar-lightbox"
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setIsAvatarOpen(false);
-          }}
-        >
-          <div className="avatar-lightbox-dialog" role="dialog" aria-modal="true" aria-label="Simoouahbi photo">
-            <button
-              className="avatar-lightbox-close"
-              type="button"
-              onClick={() => setIsAvatarOpen(false)}
-              aria-label="Close enlarged photo"
-              autoFocus
-            >
-              <X size={24} />
-            </button>
-            <img src={simoAvatar} alt="Simoouahbi" />
-          </div>
-        </div>
-      )}
       <section className="content-section intro-section" id="ecosystem">
         <div className="section-heading"><span className="eyebrow">ABOUT</span><h2>Simoouahbi</h2></div>
       </section>
