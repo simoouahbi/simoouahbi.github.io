@@ -154,3 +154,29 @@
   box-shadow: none;
   filter: none;
 }
+
+.page-main > .hero-section {
+  min-height: calc(100dvh - var(--header-total-height) - var(--footer-total-height));
+  margin-inline: calc(-1 * clamp(1.15rem, 4vw, 4.5rem));
+  padding-block: 0;
+}
+
+.page-main > .hero-section > .hero-content {
+  width: 100%;
+  max-width: none;
+  min-height: calc(100dvh - var(--header-total-height) - var(--footer-total-height));
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (max-width: 620px) {
+  .page-main > .hero-section {
+    margin-inline: -1rem;
+  }
+}
