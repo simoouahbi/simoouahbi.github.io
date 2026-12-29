@@ -271,15 +271,15 @@
 }
 
 .page-main > .hero-section > .hero-content .social-follow-widget {
-  width: min(100%, 68rem);
-  max-width: 68rem;
-  max-height: min(52dvh, 42rem);
-  flex: 0 1 auto;
-  align-self: center;
-  margin: 0.25rem auto;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  flex: 0 0 auto;
+  align-self: stretch;
+  margin: 0.25rem 0;
+  overflow: visible;
+  overscroll-behavior: auto;
+  scrollbar-gutter: auto;
 }
 
 @media (max-width: 620px) {
@@ -307,7 +307,7 @@
   }
 
   .page-main > .hero-section > .hero-content .social-follow-widget {
-    max-height: 44dvh;
+    max-height: none;
   }
 }
 

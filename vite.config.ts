@@ -20,6 +20,7 @@ export default defineConfig({
       },
       input: {
         home: resolve(projectRoot, 'index.html'),
+        trustedFriends: resolve(projectRoot, 'trusted-friends.html'),
         about: resolve(projectRoot, 'about.html'),
         timeline: resolve(projectRoot, 'timeline.html'),
         music: resolve(projectRoot, 'music.html'),

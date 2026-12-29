@@ -1,4 +1,5 @@
-import { Activity, ArrowUpRight, ChevronDown, Dumbbell, Instagram, Linkedin, Music2, Youtube } from 'lucide-react';
+import { useRef } from 'react';
+import { Activity, ArrowUpRight, Dumbbell, Instagram, Linkedin, Music2, Plus, X, Youtube } from 'lucide-react';
 import './SocialLinksMenu.css';
 
 type SocialLinkKey = 'instagram' | 'linkedin' | 'tiktok' | 'youtube' | 'hyresult' | 'hytrain';
@@ -17,38 +18,70 @@ const SOCIAL_PLATFORMS = [
 ] as const;
 
 export function SocialLinksMenu({ links = {} }: SocialLinksMenuProps) {
-  return (
-    <details className="social-links-menu">
-      <summary className="secondary-button hero-cta social-links-trigger">
-        <span>More links</span>
-        <ChevronDown size={15} aria-hidden="true" />
-      </summary>
-      <div className="social-links-popup" role="group" aria-label="Social and athlete profiles">
-        {SOCIAL_PLATFORMS.map(({ key, label, Icon }) => {
-          const href = links[key];
-          const contents = (
-            <>
-              <Icon size={18} aria-hidden="true" />
-              <span>{label}</span>
-              {href ? (
-                <ArrowUpRight className="social-links-external" size={14} aria-hidden="true" />
-              ) : (
-                <span className="social-links-coming-soon-label">Coming soon</span>
-              )}
-            </>
-          );
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-          return href ? (
-            <a className="social-links-item" href={href} key={key} target="_blank" rel="noreferrer">
-              {contents}
-            </a>
-          ) : (
-            <span className="social-links-item social-links-coming-soon" key={key} aria-disabled="true">
-              {contents}
-            </span>
-          );
-        })}
-      </div>
-    </details>
+  return (
+    <>
+      <button
+        className="secondary-button hero-cta social-links-trigger"
+        type="button"
+        aria-haspopup="dialog"
+        aria-controls="social-links-dialog"
+        onClick={() => dialogRef.current?.showModal()}
+      >
+        <span>More links</span>
+        <Plus size={15} aria-hidden="true" />
+      </button>
+      <dialog
+        className="social-links-dialog"
+        id="social-links-dialog"
+        ref={dialogRef}
+        aria-labelledby="social-links-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) dialogRef.current?.close();
+        }}
+      >
+        <div className="social-links-dialog-header">
+          <div>
+            <p>Social and athlete profiles</p>
+            <h2 id="social-links-title">More links</h2>
+          </div>
+          <button
+            className="social-links-close"
+            type="button"
+            aria-label="Close social links"
+            onClick={() => dialogRef.current?.close()}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="social-links-popup" role="group" aria-label="Social and athlete profiles">
+          {SOCIAL_PLATFORMS.map(({ key, label, Icon }) => {
+            const href = links[key];
+            const contents = (
+              <>
+                <Icon size={18} aria-hidden="true" />
+                <span>{label}</span>
+                {href ? (
+                  <ArrowUpRight className="social-links-external" size={14} aria-hidden="true" />
+                ) : (
+                  <span className="social-links-coming-soon-label">Coming soon</span>
+                )}
+              </>
+            );
+
+            return href ? (
+              <a className="social-links-item" href={href} key={key} target="_blank" rel="noreferrer">
+                {contents}
+              </a>
+            ) : (
+              <span className="social-links-item social-links-coming-soon" key={key} aria-disabled="true">
+                {contents}
+              </span>
+            );
+          })}
+        </div>
+      </dialog>
+    </>
   );
 }
