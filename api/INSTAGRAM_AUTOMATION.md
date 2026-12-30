@@ -2,7 +2,7 @@
 
 The GitHub Pages site is static. OAuth, encrypted token storage, caption generation, photo publishing, and the daily scheduler run in a separate Cloudflare Worker. The Instagram Worker is independent from Reddit and uses its own app credentials, Durable Object, encryption key, and per-account settings.
 
-Publishing uses Meta's official Instagram API with Instagram Login. It supports scheduled single-photo posts from public JPEG URLs; it does not automate the Instagram website or create accounts.
+Publishing uses Meta's official Instagram API with Unified Login. The login dialog offers both Instagram and Facebook sign-in; `prompt=login` ensures users see both choices. It supports scheduled single-photo posts from public JPEG URLs; it does not automate the Instagram website or create accounts.
 
 ## One provider app for all repository sites
 
@@ -10,7 +10,7 @@ Each account repository serves its own Instagram dashboard at `/instagram-automa
 
 - Use **one Meta Business app** for the central `eco-instagram-automation` Worker.
 - Every repository account can authorize its own Instagram Professional account through that same app.
-- The Worker keeps settings and encrypted tokens isolated by Instagram user ID.
+- The Worker keeps settings and encrypted tokens isolated by Instagram account ID.
 - Keep `INSTAGRAM_CLIENT_ID`, `INSTAGRAM_CLIENT_SECRET`, and `INSTAGRAM_ENCRYPTION_KEY` only in the central Worker secrets.
 
 Creating a separate Worker, callback URL, and Meta app for every GitHub repository would duplicate credentials and make account isolation harder. Add any new site origin to `ALLOWED_ORIGINS` in `wrangler.instagram.jsonc` before deploying the Worker.
@@ -18,29 +18,28 @@ Creating a separate Worker, callback URL, and Meta app for every GitHub reposito
 ## Requirements
 
 - The Instagram account must be a **Professional** account: Business or Creator. A personal account cannot publish through this API until it is converted.
-- The app must be configured for **Instagram API with Instagram Login** and request the `instagram_business_basic` and `instagram_business_content_publish` scopes.
-- Instagram Login does not require the Instagram professional account to be linked to a Facebook Page.
+- The app must use **Instagram API with Unified Login** and request `instagram_basic` and `instagram_content_publish`.
+- Unified Login can use Instagram or Facebook credentials and does not require the Instagram professional account to be linked to a Facebook Page. The client's business portfolio is required.
 - Instagram must be able to fetch the image URL without signing in. The publishing API supports JPEG for image posts.
 - In Development mode, each Instagram account must have a role/tester access in the Meta app. General access may require Meta App Review and Advanced Access.
 - Every visitor authorizes their own Instagram account. Settings and encrypted tokens are isolated per Instagram user ID.
 
-Review Meta's current [Instagram API with Instagram Login documentation](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login) and [content publishing documentation](https://developers.facebook.com/documentation/instagram-platform/content-publishing) before enabling posts.
+Review Meta's [Instagram API with Unified Login documentation](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login), [permissions](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/permissions), and [content publishing documentation](https://developers.facebook.com/documentation/instagram-platform/content-publishing) before enabling posts.
 
-## 1. Create and configure a Meta app
+## 1. Configure the Meta app
 
-1. Convert the Instagram account to Business or Creator in Instagram's account settings if it is currently personal.
-2. Sign in to the Meta developer account that will own the app and open [Meta for Developers](https://developers.facebook.com/apps/).
-3. Configure the app for **Instagram API with Instagram Login** using Meta's current [setup instructions](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login).
-4. Add the `instagram_business_basic` and `instagram_business_content_publish` scopes and configure this exact OAuth redirect URI:
+1. Use the existing business-owned Meta app with the **Manage messaging & content on Instagram** use case and **API setup with Unified Login**. Meta recommends this flow for new integrations; no second app is needed.
+2. Select or create a **Facebook Login for Business** configuration compatible with Instagram Login. Request only `instagram_basic` (read the account identity) and `instagram_content_publish` (publish posts).
+3. Set the configuration's redirect URL to this exact URI:
 
    ```text
    https://eco-instagram-automation.simoouahbi-483.workers.dev/oauth/callback
    ```
 
-5. Add the Instagram account as a tester if the app is in Development mode, then accept the tester invitation in Instagram's **Apps and websites > Tester Invites** page.
-6. Complete Meta's review and access steps before connecting other accounts.
+4. Use the configuration ID shown by Meta as `INSTAGRAM_CONFIG_ID` in `wrangler.instagram.jsonc`. The configuration ID is not a secret.
+5. In Development mode, the account owner must have a role on the app and full control of the client business portfolio. Complete Meta App Review and request Advanced Access before onboarding clients without app roles.
 
-Copy the **Instagram App ID** and **Instagram App Secret** shown for the Instagram Login setup. Use those credentials—not a Facebook Login configuration ID or a user's Instagram password—and set them only as Worker secrets below. Existing connections made with Facebook Login for Business are not migrated; each account must reconnect through Instagram Login.
+Use the Meta app's **App ID** and **App Secret**. The app ID and configuration ID are public identifiers; the secret remains encrypted in Cloudflare. The Worker opens Meta's Facebook Login for Business dialog with `prompt=login`, which presents both **Log in with Instagram** and **Log in with Facebook**. Select Instagram to connect without a Facebook Page. Existing direct Instagram Login tokens are not compatible; reconnect each account through Unified Login.
 
 ## 2. Deploy the independent Worker
 
@@ -50,12 +49,10 @@ From `simoouahbi.github.io`:
 npm run instagram:deploy
 ```
 
-Set these Worker secrets when prompted. Use the Instagram App ID, Instagram App Secret, and a fresh random 32-byte encryption key encoded as Base64:
+Set these Worker secrets when prompted. The Meta App ID and Unified Login configuration ID are non-secret variables in `wrangler.instagram.jsonc`; use the Meta App Secret and the existing encryption key:
 
 ```powershell
-npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler secret put INSTAGRAM_CLIENT_ID --config wrangler.instagram.jsonc
 npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler secret put INSTAGRAM_CLIENT_SECRET --config wrangler.instagram.jsonc
-npx --yes --package=wrangler@4.168.0 --package=@napi-rs/keyring@1.3.0 wrangler secret put INSTAGRAM_ENCRYPTION_KEY --config wrangler.instagram.jsonc
 ```
 
 Generate a new encryption key locally if needed:
@@ -84,7 +81,7 @@ https://<account>.github.io/instagram-automation.html
 
 ## 4. Connect and use the dashboard
 
-1. Connect the configured Instagram Business/Creator account using Instagram's official authorization and approve the requested permissions.
+1. Select **Log in with Instagram** in Meta's official dialog and approve the requested permissions/assets. Unified Login requires the client to have a business portfolio and share the Instagram professional account with the app.
 2. Add at least one publicly accessible JPEG URL and save settings.
 3. Generate a caption preview, review/edit the caption, then confirm **Publish reviewed post now** for a one-time post.
 4. To schedule one daily post, add at least two image URLs, choose the time and IANA time zone, enable the schedule, and save. The Worker rotates through the URL list and attempts no more than one scheduled post per local day.
