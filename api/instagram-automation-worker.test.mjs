@@ -46,7 +46,6 @@ function createEnvironment(overrides = {}) {
     FRONTEND_URL: origin,
     INSTAGRAM_CLIENT_ID: 'test-meta-app-id',
     INSTAGRAM_CLIENT_SECRET: 'test-meta-app-secret',
-    INSTAGRAM_CONFIG_ID: 'test-config-id',
     INSTAGRAM_ENCRYPTION_KEY: encryptionKey,
     INSTAGRAM_GRAPH_API_VERSION: 'v27.0',
     INSTAGRAM_STORE: {
@@ -133,8 +132,8 @@ test('OAuth start accepts the remaining client site origins', async () => {
   }
 });
 
-test('OAuth start requires Meta application credentials', async () => {
-  const missingCredentials = createEnvironment({ INSTAGRAM_CLIENT_ID: '' });
+test('OAuth start requires Instagram application credentials', async () => {
+  const missingCredentials = createEnvironment({ INSTAGRAM_CLIENT_SECRET: '' });
   const credentialsResponse = await worker.fetch(
     apiRequest('/api/instagram/oauth/start', {
       method: 'POST',
@@ -145,7 +144,7 @@ test('OAuth start requires Meta application credentials', async () => {
   assert.equal(credentialsResponse.status, 503);
 });
 
-test('OAuth start returns a state-bound unified-login authorization URL', async () => {
+test('OAuth start returns a state-bound Instagram Login authorization URL without Facebook login', async () => {
   const { env, ctx } = createEnvironment();
   const response = await worker.fetch(
     apiRequest('/api/instagram/oauth/start', {
@@ -157,12 +156,17 @@ test('OAuth start returns a state-bound unified-login authorization URL', async 
   assert.equal(response.status, 200);
   const { authorizationUrl } = await response.json();
   const authorization = new URL(authorizationUrl);
-  assert.equal(authorization.origin, 'https://www.facebook.com');
-  assert.equal(authorization.pathname, '/dialog/oauth');
-  assert.equal(authorization.searchParams.get('config_id'), 'test-config-id');
+  assert.equal(authorization.origin, 'https://www.instagram.com');
+  assert.equal(authorization.pathname, '/oauth/authorize');
+  assert.equal(authorization.searchParams.get('client_id'), 'test-meta-app-id');
   assert.equal(authorization.searchParams.get('response_type'), 'code');
-  assert.equal(authorization.searchParams.get('display'), 'popup');
-  assert.equal(authorization.searchParams.get('prompt'), 'login');
+  assert.equal(
+    authorization.searchParams.get('scope'),
+    'instagram_business_basic,instagram_business_content_publish',
+  );
+  assert.equal(authorization.searchParams.get('enable_fb_login'), 'false');
+  assert.equal(authorization.searchParams.get('force_reauth'), 'true');
+  assert.equal(authorization.searchParams.has('config_id'), false);
   assert.equal(
     authorization.searchParams.get('redirect_uri'),
     'https://worker.example/oauth/callback',
@@ -237,23 +241,34 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
   await oauthState(ctx, 'account-one-state', secondaryOrigin);
   await oauthState(ctx, 'account-two-state');
   const originalFetch = globalThis.fetch;
-  const tokenExchangeUrls = [];
-  globalThis.fetch = async (input) => {
+  const tokenExchangeRequests = [];
+  const longLivedTokenRequests = [];
+  globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.pathname === '/v27.0/oauth/access_token') {
-      tokenExchangeUrls.push(url);
-      const accountNumber = url.searchParams.get('code').endsWith('one') ? 'one' : 'two';
-      return Response.json({ access_token: `bisu-token-${accountNumber}` });
-    }
-    if (url.pathname === '/v27.0/me') {
-      const firstAccount = url.searchParams.get('access_token') === 'bisu-token-one';
-      return Response.json({ client_business_id: firstAccount ? 'business-one' : 'business-two' });
-    }
-    if (url.pathname === '/v27.0/me/assigned_instagram_accounts') {
-      const firstAccount = url.searchParams.get('access_token') === 'bisu-token-one';
+    if (url.origin === 'https://api.instagram.com' && url.pathname === '/oauth/access_token') {
+      const form = new URLSearchParams(init.body);
+      tokenExchangeRequests.push({ url, init, form });
+      const accountNumber = form.get('code').endsWith('one') ? 'one' : 'two';
       return Response.json({
         data: [{
-          id: firstAccount ? '42' : '84',
+          access_token: `short-token-${accountNumber}`,
+          user_id: accountNumber === 'one' ? '42' : '84',
+        }],
+      });
+    }
+    if (url.origin === 'https://graph.instagram.com' && url.pathname === '/access_token') {
+      longLivedTokenRequests.push(url);
+      const accountNumber = url.searchParams.get('access_token').endsWith('one') ? 'one' : 'two';
+      return Response.json({
+        access_token: `long-token-${accountNumber}`,
+        expires_in: 5_184_000,
+      });
+    }
+    if (url.pathname === '/v27.0/me') {
+      const firstAccount = init.headers.Authorization === 'Bearer long-token-one';
+      return Response.json({
+        data: [{
+          user_id: firstAccount ? '42' : '84',
           username: firstAccount ? 'instagram-owner-one' : 'instagram-owner-two',
         }],
       });
@@ -279,10 +294,31 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
       .get('instagram-session');
     assert.ok(firstToken);
     assert.ok(secondToken);
-    assert.equal(tokenExchangeUrls.length, 2);
+    assert.equal(tokenExchangeRequests.length, 2);
     assert.deepEqual(
-      tokenExchangeUrls.map((url) => url.searchParams.get('redirect_uri')),
-      ['https://worker.example/oauth/callback', 'https://worker.example/oauth/callback'],
+      tokenExchangeRequests.map(({ init, form }) => [
+        init.method,
+        form.get('grant_type'),
+        form.get('redirect_uri'),
+      ]),
+      [
+        ['POST', 'authorization_code', 'https://worker.example/oauth/callback'],
+        ['POST', 'authorization_code', 'https://worker.example/oauth/callback'],
+      ],
+    );
+    assert.deepEqual(
+      longLivedTokenRequests.map((url) => [
+        url.searchParams.get('grant_type'),
+        url.searchParams.get('client_secret'),
+      ]),
+      [
+        ['ig_exchange_token', 'test-meta-app-secret'],
+        ['ig_exchange_token', 'test-meta-app-secret'],
+      ],
+    );
+    assert.deepEqual(
+      longLivedTokenRequests.map((url) => url.searchParams.get('access_token')),
+      ['short-token-one', 'short-token-two'],
     );
     assert.equal(new URL(firstCallback.headers.get('Location')).origin, secondaryOrigin);
     assert.notEqual(firstToken, secondToken);
@@ -297,6 +333,8 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
     );
     assert.equal((await firstSettings.json()).username, 'instagram-owner-one');
     assert.equal((await secondSettings.json()).username, 'instagram-owner-two');
+    assert.equal(await store.readSettings('42').then((settings) => settings.authProvider), 'instagram_login');
+    assert.ok(await store.readSettings('42').then((settings) => settings.tokenExpiresAt > Date.now()));
 
     const disconnected = await worker.fetch(
       apiRequest('/api/instagram/disconnect', { method: 'POST', token: firstToken }),
@@ -323,13 +361,11 @@ test('OAuth token failures log Meta error identifiers without credentials or mes
   globalThis.fetch = async () =>
     Response.json(
       {
-        error: {
-          message: 'Sensitive details should not be logged.',
-          type: 'OAuthException',
-          code: 190,
-          error_subcode: 123,
-          fbtrace_id: 'meta-trace-123',
-        },
+        error_type: 'OAuthException',
+        error_message: 'Sensitive details should not be logged.',
+        code: 190,
+        error_subcode: 123,
+        fbtrace_id: 'meta-trace-123',
       },
       { status: 400 },
     );
@@ -344,13 +380,13 @@ test('OAuth token failures log Meta error identifiers without credentials or mes
     assert.match(callback.headers.get('Location'), /instagram=token_exchange_failed/);
     assert.deepEqual(logs, [
       [
-        'Instagram OAuth token exchange failed.',
+        'Instagram authorization-code exchange failed.',
         400,
         {
           type: 'OAuthException',
           code: 190,
           subcode: 123,
-          fbtraceId: 'meta-trace-123',
+          traceId: 'meta-trace-123',
         },
       ],
     ]);
@@ -419,19 +455,27 @@ test('settings endpoints require a session and daily schedules need multiple HTT
   assert.equal(unsafeImage.status, 400);
 });
 
-test('manual publishing uses the authorized token and does not expose it in status', async () => {
+test('manual publishing refreshes near-expiry tokens and does not expose tokens in status', async () => {
   const { env, ctx } = createEnvironment();
   await oauthState(ctx);
   const originalFetch = globalThis.fetch;
   const graphCalls = [];
+  const refreshCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.pathname === '/v27.0/oauth/access_token')
-      return Response.json({ access_token: 'bisu-token' });
+    if (url.origin === 'https://api.instagram.com' && url.pathname === '/oauth/access_token')
+      return Response.json({ data: [{ access_token: 'short-token', user_id: '42' }] });
+    if (url.origin === 'https://graph.instagram.com' && url.pathname === '/access_token')
+      return Response.json({ access_token: 'instagram-long-token', expires_in: 5_184_000 });
+    if (url.origin === 'https://graph.instagram.com' && url.pathname === '/refresh_access_token') {
+      refreshCalls.push(url);
+      return Response.json({
+        access_token: 'instagram-refreshed-token',
+        expires_in: 5_184_000,
+      });
+    }
     if (url.pathname === '/v27.0/me')
-      return Response.json({ client_business_id: 'business-42' });
-    if (url.pathname === '/v27.0/me/assigned_instagram_accounts')
-      return Response.json({ data: [{ id: '42', username: 'instagram-owner' }] });
+      return Response.json({ data: [{ user_id: '42', username: 'instagram-owner' }] });
 
     graphCalls.push({ url, init });
     if (url.pathname.endsWith('/content_publishing_limit'))
@@ -453,6 +497,9 @@ test('manual publishing uses the authorized token and does not expose it in stat
     const returnUrl = new URL(callback.headers.get('Location'));
     const sessionToken = new URLSearchParams(returnUrl.hash.slice(1)).get('instagram-session');
     assert.ok(sessionToken);
+    const settings = await store.readSettings('42');
+    settings.tokenExpiresAt = Date.now() + 60 * 60 * 1000;
+    await store.saveSettings('42', settings);
 
     const publishResponse = await worker.fetch(
       apiRequest('/api/instagram/publish', {
@@ -469,13 +516,20 @@ test('manual publishing uses the authorized token and does not expose it in stat
     const published = await publishResponse.json();
     assert.equal(published.mediaId, 'published-media-1');
     assert.equal(published.settings.lastMediaId, 'published-media-1');
-    assert.equal(JSON.stringify(published).includes('bisu-token'), false);
+    assert.equal(JSON.stringify(published).includes('instagram-refreshed-token'), false);
+    assert.equal(refreshCalls.length, 1);
+    assert.equal(refreshCalls[0].searchParams.get('grant_type'), 'ig_refresh_token');
+    assert.equal(refreshCalls[0].searchParams.get('access_token'), 'instagram-long-token');
 
     const createMediaCall = graphCalls.find(
       ({ url, init }) => url.pathname.endsWith('/media') && init.method === 'POST',
     );
     assert.ok(createMediaCall);
-    assert.equal(createMediaCall.init.headers.Authorization, 'Bearer bisu-token');
+    assert.equal(createMediaCall.url.origin, 'https://graph.instagram.com');
+    assert.equal(createMediaCall.init.headers.Authorization, 'Bearer instagram-refreshed-token');
+    assert.ok(
+      (await store.readSettings('42')).tokenExpiresAt > Date.now() + 7 * 24 * 60 * 60 * 1000,
+    );
     assert.equal(
       new URLSearchParams(createMediaCall.init.body).get('image_url'),
       'https://images.example/first-post.jpg',
@@ -492,7 +546,7 @@ test('manual publishing uses the authorized token and does not expose it in stat
     const statusBody = await statusResponse.text();
     assert.equal(statusResponse.status, 200);
     assert.equal(statusBody.includes('accessTokenEncrypted'), false);
-    assert.equal(statusBody.includes('bisu-token'), false);
+    assert.equal(statusBody.includes('instagram-refreshed-token'), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
