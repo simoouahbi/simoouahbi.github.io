@@ -23,6 +23,7 @@ Creating a separate Worker, callback URL, and Meta app for every GitHub reposito
 - Instagram must be able to fetch the image URL without signing in. The publishing API supports JPEG for image posts.
 - In Development mode, each Instagram account must have a role/tester access in the Meta app. General access may require Meta App Review and Advanced Access.
 - Every visitor authorizes their own Instagram account. Settings and encrypted tokens are isolated per Instagram user ID.
+- The public More Links badge shows the connected username and profile photo only on the site that started that account's OAuth flow. It never exposes access tokens or publishing settings.
 
 Review Meta's [Instagram API with Unified Login documentation](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login), [permissions](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/permissions), and [content publishing documentation](https://developers.facebook.com/documentation/instagram-platform/content-publishing) before enabling posts.
 

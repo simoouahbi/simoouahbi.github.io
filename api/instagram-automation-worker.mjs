@@ -3,6 +3,7 @@
 const STORE_ID = 'instagram-automation-primary';
 const API_PREFIX = '/api/instagram';
 const SETTINGS_PREFIX = 'instagram-settings:';
+const PUBLIC_SITE_PREFIX = 'instagram-public-site:';
 const SESSION_PREFIX = 'instagram-session:';
 const DEFAULT_TIME = '09:00';
 const DEFAULT_TIME_ZONE = 'Africa/Casablanca';
@@ -206,6 +207,7 @@ function defaultSettings() {
   return {
     connected: false,
     username: null,
+    instagramAvatarUrl: null,
     imageUrls: [],
     time: DEFAULT_TIME,
     timeZone: DEFAULT_TIME_ZONE,
@@ -232,6 +234,20 @@ function publicSettings(value) {
     lastMessage: value.lastMessage ?? null,
     lastMediaId: value.lastMediaId ?? null,
   };
+}
+
+function instagramPublicSiteKey(origin) {
+  return `${PUBLIC_SITE_PREFIX}${encodeURIComponent(origin)}`;
+}
+
+function safeAvatarUrl(value) {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 function validTime(value) {
@@ -493,6 +509,27 @@ export class InstagramAutomationStore {
     return storedSession;
   }
 
+  async publicStatus(request) {
+    const origin = request.headers.get('Origin')?.toLowerCase();
+    if (!origin || !configuredOrigins(this.env).has(origin)) {
+      return jsonResponse(403, { error: 'A configured website origin is required.' });
+    }
+
+    const accountId = await this.ctx.storage.get(instagramPublicSiteKey(origin));
+    if (typeof accountId !== 'string') {
+      return jsonResponse(200, { connected: false, username: null, avatarUrl: null });
+    }
+    const settings = await this.readSettings(accountId);
+    if (!settings.connected || settings.publicSiteOrigin !== origin || !settings.username) {
+      return jsonResponse(200, { connected: false, username: null, avatarUrl: null });
+    }
+    return jsonResponse(200, {
+      connected: true,
+      username: settings.username,
+      avatarUrl: safeAvatarUrl(settings.instagramAvatarUrl),
+    });
+  }
+
   async route(request) {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -504,6 +541,8 @@ export class InstagramAutomationStore {
     if (!pathname.startsWith(API_PREFIX)) return jsonResponse(404, { error: 'Not found.' });
     if (pathname === `${API_PREFIX}/oauth/start` && request.method === 'POST')
       return this.startOAuth(request);
+    if (pathname === `${API_PREFIX}/public-status` && request.method === 'GET')
+      return this.publicStatus(request);
 
     const session = await this.requireOwnerSession(request);
     if (session instanceof Response) return session;
@@ -616,7 +655,7 @@ export class InstagramAutomationStore {
     }
 
     const accountsUrl = new URL(`${graphApiBase(this.env)}/me/assigned_instagram_accounts`);
-    accountsUrl.searchParams.set('fields', 'id,username');
+    accountsUrl.searchParams.set('fields', 'id,username,profile_picture_url');
     const accountsResponse = await fetch(accountsUrl, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
@@ -646,8 +685,19 @@ export class InstagramAutomationStore {
 
     const instagramAccountId = String(accountId);
     const settings = await this.readSettings(accountId);
+    if (
+      typeof settings.publicSiteOrigin === 'string' &&
+      settings.publicSiteOrigin !== storedState.returnOrigin
+    ) {
+      const previousSiteKey = instagramPublicSiteKey(settings.publicSiteOrigin);
+      if ((await this.ctx.storage.get(previousSiteKey)) === instagramAccountId) {
+        await this.ctx.storage.delete(previousSiteKey);
+      }
+    }
     settings.connected = true;
     settings.username = instagramAccount.username;
+    settings.instagramAvatarUrl = safeAvatarUrl(instagramAccount.profile_picture_url);
+    settings.publicSiteOrigin = storedState.returnOrigin;
     settings.instagramUserId = instagramAccountId;
     settings.authProvider = 'unified_login';
     settings.clientBusinessId = String(clientBusinessId);
@@ -658,6 +708,10 @@ export class InstagramAutomationStore {
         ? Date.now() + tokenExpiresIn * 1000
         : null;
     await this.saveSettings(instagramAccountId, settings);
+    await this.ctx.storage.put(
+      instagramPublicSiteKey(storedState.returnOrigin),
+      instagramAccountId,
+    );
 
     const sessionToken = randomToken();
     const tokenHash = encodeHex(await digest(sessionToken));
@@ -761,6 +815,13 @@ export class InstagramAutomationStore {
   }
 
   async disconnect(accountId) {
+    const currentSettings = await this.readSettings(accountId);
+    if (typeof currentSettings.publicSiteOrigin === 'string') {
+      const siteKey = instagramPublicSiteKey(currentSettings.publicSiteOrigin);
+      if ((await this.ctx.storage.get(siteKey)) === String(accountId)) {
+        await this.ctx.storage.delete(siteKey);
+      }
+    }
     const settings = { ...defaultSettings() };
     await this.saveSettings(accountId, settings);
     const sessions = await this.ctx.storage.list({ prefix: SESSION_PREFIX });
