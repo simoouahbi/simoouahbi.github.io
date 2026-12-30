@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
   Image,
+  ImagePlus,
   Instagram,
   LoaderCircle,
   LogOut,
   MessageCircle,
   Save,
   Sparkles,
+  Plus,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import './SocialAgentPages.css';
@@ -21,6 +24,8 @@ type Settings = {
   username: string | null;
   imageUrls: string[];
   time: string;
+  scheduleTimes: string[];
+  uploadedMediaCount: number;
   timeZone: string;
   prompt: string;
   enabled: boolean;
@@ -57,6 +62,8 @@ const EMPTY_SETTINGS: Settings = {
   username: null,
   imageUrls: [],
   time: '09:00',
+  scheduleTimes: ['09:00'],
+  uploadedMediaCount: 0,
   timeZone: 'Africa/Casablanca',
   prompt: DEFAULT_PROMPT,
   enabled: false,
@@ -100,6 +107,7 @@ export default function InstagramAutomationPage() {
   const [settings, setSettings] = useState<Settings>(EMPTY_SETTINGS);
   const [imageUrlsText, setImageUrlsText] = useState('');
   const [selectedImageUrl, setSelectedImageUrl] = useState('');
+  const imageFileInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -111,7 +119,11 @@ export default function InstagramAutomationPage() {
     setError('');
     try {
       const current = await apiRequest<Settings>('/api/instagram/status', token);
-      setSettings(current);
+      const scheduleTimes =
+        Array.isArray(current.scheduleTimes) && current.scheduleTimes.length
+          ? current.scheduleTimes
+          : [current.time];
+      setSettings({ ...current, scheduleTimes, time: scheduleTimes[0] });
       setImageUrlsText(current.imageUrls.join('\n'));
       setSelectedImageUrl((selected) => selected || current.imageUrls[0] || '');
       setLoaded(true);
@@ -184,7 +196,8 @@ export default function InstagramAutomationPage() {
         method: 'PUT',
         body: {
           imageUrls,
-          time: settings.time,
+          time: settings.scheduleTimes[0],
+          scheduleTimes: settings.scheduleTimes,
           timeZone: settings.timeZone,
           prompt: settings.prompt,
           enabled: settings.enabled,
@@ -197,7 +210,7 @@ export default function InstagramAutomationPage() {
       );
       setNotice(
         saved.enabled
-          ? 'Daily Instagram publishing is enabled. The Worker rotates through your image URLs.'
+          ? `Instagram publishing is enabled for ${saved.scheduleTimes.length} time${saved.scheduleTimes.length === 1 ? '' : 's'} each day.`
           : 'Settings saved. Scheduled publishing remains paused.',
       );
     } catch (requestError) {
@@ -209,9 +222,147 @@ export default function InstagramAutomationPage() {
     }
   }
 
+  async function uploadImages(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (!files.length) return;
+
+    const currentUrls = imageUrlsText
+      .split(/\r?\n/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (currentUrls.length + files.length > 30) {
+      setError('The image library supports up to 30 images. Remove an image before adding more.');
+      return;
+    }
+    const invalidFile = files.find(
+      (file) =>
+        file.type !== 'image/jpeg' &&
+        (file.type !== '' || !/\.jpe?g$/i.test(file.name)),
+    );
+    if (invalidFile) {
+      setError(`${invalidFile.name} is not a JPEG. Choose .jpg or .jpeg files.`);
+      return;
+    }
+    const oversizedFile = files.find((file) => file.size > 7 * 1024 * 1024);
+    if (oversizedFile) {
+      setError(`${oversizedFile.name} is larger than the 7 MB upload limit.`);
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setDraft(null);
+    const uploadedUrls: string[] = [];
+    let uploadedMediaCount = settings.uploadedMediaCount;
+    try {
+      for (const file of files) {
+        const response = await fetch(`${API_URL}/api/instagram/media`, {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${sessionToken}`,
+            'Content-Type': 'image/jpeg',
+          },
+          body: file,
+        });
+        const payload: unknown = await response.json();
+        if (!response.ok) {
+          const message =
+            typeof payload === 'object' &&
+            payload !== null &&
+            'error' in payload &&
+            typeof payload.error === 'string'
+              ? payload.error
+              : `The Instagram service returned HTTP ${response.status}.`;
+          throw new Error(message);
+        }
+        if (
+          typeof payload !== 'object' ||
+          payload === null ||
+          !('imageUrl' in payload) ||
+          typeof payload.imageUrl !== 'string' ||
+          !('uploadedMediaCount' in payload) ||
+          typeof payload.uploadedMediaCount !== 'number'
+        ) {
+          throw new Error('The Instagram service did not return the uploaded image details.');
+        }
+        uploadedUrls.push(payload.imageUrl);
+        uploadedMediaCount = payload.uploadedMediaCount;
+      }
+
+      if (uploadedUrls.length) {
+        const nextUrls = [...currentUrls, ...uploadedUrls];
+        setImageUrlsText(nextUrls.join('\n'));
+        setSelectedImageUrl(uploadedUrls[0]);
+        setSettings({ ...settings, uploadedMediaCount });
+        setNotice(
+          `${uploadedUrls.length} JPEG image${uploadedUrls.length === 1 ? '' : 's'} uploaded. Save studio settings to keep them in your library.`,
+        );
+      }
+    } catch (requestError) {
+      if (uploadedUrls.length) {
+        setImageUrlsText([...currentUrls, ...uploadedUrls].join('\n'));
+        setSelectedImageUrl(uploadedUrls[0]);
+        setSettings({ ...settings, uploadedMediaCount });
+        setNotice(
+          `${uploadedUrls.length} JPEG image${uploadedUrls.length === 1 ? '' : 's'} uploaded before the error. Save studio settings to keep them in your library.`,
+        );
+      }
+      setError(
+        requestError instanceof Error ? requestError.message : 'Unable to upload the selected image.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addScheduleTime() {
+    if (settings.scheduleTimes.length >= 10) return;
+    const usedTimes = new Set(settings.scheduleTimes);
+    let nextTime = '';
+    for (let offset = 0; offset < 24 * 60; offset += 15) {
+      const minutes = (12 * 60 + offset) % (24 * 60);
+      const candidate = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      if (!usedTimes.has(candidate)) {
+        nextTime = candidate;
+        break;
+      }
+    }
+    if (!nextTime) return;
+    const scheduleTimes = [...settings.scheduleTimes, nextTime].sort();
+    setSettings({ ...settings, scheduleTimes, time: scheduleTimes[0] });
+  }
+
+  function updateScheduleTime(index: number, time: string) {
+    const scheduleTimes = settings.scheduleTimes.map((value, itemIndex) =>
+      itemIndex === index ? time : value,
+    );
+    setSettings({ ...settings, scheduleTimes, time: [...scheduleTimes].sort()[0] });
+  }
+
+  function removeScheduleTime(index: number) {
+    if (settings.scheduleTimes.length <= 1) return;
+    const scheduleTimes = settings.scheduleTimes.filter((_, itemIndex) => itemIndex !== index);
+    setSettings({ ...settings, scheduleTimes, time: [...scheduleTimes].sort()[0] });
+  }
+
+  function removeImageUrl(index: number) {
+    const imageUrls = imageUrlsText
+      .split(/\r?\n/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const removedUrl = imageUrls[index];
+    const nextUrls = imageUrls.filter((_, itemIndex) => itemIndex !== index);
+    setImageUrlsText(nextUrls.join('\n'));
+    if (selectedImageUrl === removedUrl) setSelectedImageUrl(nextUrls[0] ?? '');
+    setDraft(null);
+  }
+
   async function generatePreview() {
     if (!selectedImageUrl.trim()) {
-      setError('Add and save a public HTTPS image URL before generating a caption.');
+      setError('Select an image from the library before generating a caption.');
       return;
     }
     setBusy(true);
@@ -287,6 +438,10 @@ export default function InstagramAutomationPage() {
 
   const canManage = Boolean(sessionToken);
   const previewImageHref = draft ? publicImageHref(draft.imageUrl) : null;
+  const imageUrlEntries = imageUrlsText
+    .split(/\r?\n/)
+    .map((value) => value.trim())
+    .filter(Boolean);
 
   return (
     <main id="main" className="page-main instagram-automation-page social-agent-page" tabIndex={-1}>
@@ -348,7 +503,7 @@ export default function InstagramAutomationPage() {
           <strong>{settings.enabled ? 'Enabled' : 'Paused'}</strong>
           <small>
             {settings.enabled
-              ? `${settings.time} · ${settings.timeZone}`
+              ? `${settings.scheduleTimes.join(', ')} · ${settings.timeZone}`
               : 'Preview and publish manually, or enable a schedule'}
           </small>
         </article>
@@ -412,8 +567,36 @@ export default function InstagramAutomationPage() {
             </div>
             <div>
               <h2>Image library</h2>
-              <p>Paste direct, public HTTPS links to JPEG images.</p>
+              <p>Upload up to 10 JPEGs and add up to 30 images to your library.</p>
             </div>
+          </div>
+          <div className="instagram-action-row instagram-image-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => imageFileInput.current?.click()}
+              disabled={
+                !canManage ||
+                busy ||
+                imageUrlEntries.length >= 30 ||
+                settings.uploadedMediaCount >= 10
+              }
+            >
+              {busy ? <LoaderCircle className="spin" size={16} /> : <ImagePlus size={16} />}
+              Select JPEG images
+            </button>
+            <span className="instagram-image-count">
+              {imageUrlEntries.length}/30 images · {settings.uploadedMediaCount}/10 uploads
+            </span>
+            <input
+              ref={imageFileInput}
+              className="instagram-file-input"
+              type="file"
+              accept=".jpg,.jpeg,image/jpeg"
+              multiple
+              onChange={(event) => void uploadImages(event)}
+              disabled={!canManage || busy}
+            />
           </div>
           <label className="instagram-field">
             <span>Image URLs · one per line</span>
@@ -434,6 +617,40 @@ export default function InstagramAutomationPage() {
               Instagram’s publishing API.
             </small>
           </label>
+          <p className="instagram-media-note">
+            <Upload size={15} /> Selected JPEGs are hosted by the Instagram Worker at public,
+            unguessable URLs so Meta can fetch them. Only upload images you want publicly viewable.
+            Each JPEG may be up to 7 MB; removing one from the library and saving deletes its hosted copy.
+          </p>
+          {imageUrlEntries.length > 0 && (
+            <ul className="instagram-image-list" aria-label="Images in the library">
+              {imageUrlEntries.map((url, index) => (
+                <li className="instagram-image-item" key={`${url}-${index}`}>
+                  <button
+                    className="instagram-image-select"
+                    type="button"
+                    onClick={() => {
+                      setSelectedImageUrl(url);
+                      setDraft(null);
+                    }}
+                    aria-pressed={selectedImageUrl === url}
+                  >
+                    <Image size={15} />
+                    <span>{url}</span>
+                  </button>
+                  <button
+                    className="instagram-image-remove"
+                    type="button"
+                    onClick={() => removeImageUrl(index)}
+                    disabled={!canManage || busy}
+                    aria-label={`Remove image ${index + 1}`}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <label className="instagram-field">
             <span>Preview image</span>
             <select
@@ -442,20 +659,17 @@ export default function InstagramAutomationPage() {
                 setSelectedImageUrl(event.target.value);
                 setDraft(null);
               }}
-              disabled={!canManage || !settings.imageUrls.length}
+              disabled={!canManage || !imageUrlEntries.length}
             >
-              {!settings.imageUrls.length && <option value="">Save image URLs first</option>}
-              {settings.imageUrls.map((url) => (
+              {!imageUrlEntries.length && <option value="">Add an image first</option>}
+              {imageUrlEntries.map((url, index) => (
                 <option key={url} value={url}>
-                  {url}
+                  Image {index + 1} · {url}
                 </option>
               ))}
             </select>
           </label>
-          <p className="instagram-media-note">
-            <Upload size={15} /> Daily scheduling requires at least two URLs; it rotates through the
-            list to avoid repeating the same image on consecutive days.
-          </p>
+          <p className="instagram-media-note">Daily schedules need at least two image URLs.</p>
         </section>
       </div>
 
@@ -485,17 +699,44 @@ export default function InstagramAutomationPage() {
             </small>
           </label>
           <div className="instagram-schedule-row">
-            <label className="instagram-field">
-              <span>Daily post time</span>
-              <input
-                type="time"
-                step={900}
-                value={settings.time}
-                onChange={(event) => setSettings({ ...settings, time: event.target.value })}
-                disabled={!canManage}
-              />
-              <small>Uses the selected time zone and checks every 15 minutes.</small>
-            </label>
+            <div className="instagram-field">
+              <span>Post times · {settings.scheduleTimes.length}/10 per day</span>
+              <div className="instagram-schedule-times">
+                {settings.scheduleTimes.map((time, index) => (
+                  <div className="instagram-schedule-time" key={`schedule-time-${index}`}>
+                    <label className="visually-hidden" htmlFor={`instagram-time-${index}`}>
+                      Post {index + 1} time
+                    </label>
+                    <input
+                      id={`instagram-time-${index}`}
+                      type="time"
+                      step={900}
+                      value={time}
+                      onChange={(event) => updateScheduleTime(index, event.target.value)}
+                      disabled={!canManage}
+                    />
+                    <button
+                      className="instagram-image-remove"
+                      type="button"
+                      onClick={() => removeScheduleTime(index)}
+                      disabled={!canManage || settings.scheduleTimes.length <= 1}
+                      aria-label={`Remove post time ${index + 1}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                className="secondary-button instagram-add-time"
+                type="button"
+                onClick={addScheduleTime}
+                disabled={!canManage || settings.scheduleTimes.length >= 10}
+              >
+                <Plus size={15} /> Add post time
+              </button>
+              <small>Choose up to 10 times. The Worker checks every 15 minutes.</small>
+            </div>
             <label className="instagram-field">
               <span>Time zone</span>
               <input
@@ -515,9 +756,10 @@ export default function InstagramAutomationPage() {
               disabled={!canManage}
             />
             <span>
-              <strong>Automatically publish one image each day</strong>
+              <strong>Automatically publish at the scheduled times</strong>
               <small>
                 Requires a connected Business/Creator account and at least two public image URLs.
+                Each scheduled time can publish one post.
               </small>
             </span>
           </label>
@@ -534,7 +776,7 @@ export default function InstagramAutomationPage() {
               className="secondary-button"
               type="button"
               onClick={generatePreview}
-              disabled={!canManage || busy || !settings.imageUrls.length}
+              disabled={!canManage || busy || !imageUrlEntries.length}
             >
               {busy ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />} Generate
               caption preview
@@ -608,7 +850,7 @@ export default function InstagramAutomationPage() {
           </div>
           <div>
             <h2>Automation status</h2>
-            <p>Scheduled attempts are limited to one per day.</p>
+            <p>Scheduled publishing supports up to 10 posts per day.</p>
           </div>
         </div>
         {!canManage && (
@@ -625,7 +867,9 @@ export default function InstagramAutomationPage() {
             </p>
             <p>
               <strong>Schedule:</strong>{' '}
-              {settings.enabled ? `On · ${settings.time} ${settings.timeZone}` : 'Off'}
+              {settings.enabled
+                ? `On · ${settings.scheduleTimes.join(', ')} ${settings.timeZone}`
+                : 'Off'}
             </p>
             <p>
               <strong>Last result:</strong> {settings.lastMessage ?? settings.lastStatus}
