@@ -16,8 +16,6 @@ const MAX_PROMPT_CHARS = 3000;
 const MAX_CAPTION_CHARS = 2200;
 const MAX_MEDIA_URLS = 30;
 const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const INSTAGRAM_LOGIN_SCOPES = 'instagram_business_basic,instagram_business_content_publish';
-const TOKEN_REFRESH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
 
 function jsonResponse(status, value, headers = {}) {
@@ -300,7 +298,7 @@ function graphApiBase(env) {
   const version = (env.INSTAGRAM_GRAPH_API_VERSION ?? 'v27.0').trim();
   if (!/^v\d+\.\d+$/.test(version))
     throw new Error('INSTAGRAM_GRAPH_API_VERSION must look like v27.0.');
-  return `https://graph.instagram.com/${version}`;
+  return `https://graph.facebook.com/${version}`;
 }
 
 async function graphRequest(env, token, path, init = {}) {
@@ -335,42 +333,19 @@ function oauthErrorDiagnostics(payload) {
   return diagnostics;
 }
 
-async function accessTokenFor(settings, env, persistSettings) {
-  if (settings.authProvider !== 'instagram_login') {
-    throw new Error('Reconnect using Instagram Login before publishing.');
+async function accessTokenFor(settings, env) {
+  if (settings.authProvider !== 'unified_login') {
+    throw new Error('Reconnect using Instagram or Facebook through Unified Login before publishing.');
   }
   if (!settings.accessTokenEncrypted) throw new Error('Reconnect the Instagram account.');
   const token = await decryptToken(settings.accessTokenEncrypted, env);
-  const expiresAt = Number(settings.tokenExpiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-    throw new Error('The Instagram access token expired. Reconnect the Instagram account.');
+  if (settings.tokenExpiresAt !== null && settings.tokenExpiresAt !== undefined) {
+    const expiresAt = Number(settings.tokenExpiresAt);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new Error('The Meta access token expired. Reconnect the Instagram account.');
+    }
   }
-  if (expiresAt - Date.now() > TOKEN_REFRESH_WINDOW_MS) return token;
-
-  const refreshUrl = new URL('https://graph.instagram.com/refresh_access_token');
-  refreshUrl.searchParams.set('grant_type', 'ig_refresh_token');
-  refreshUrl.searchParams.set('access_token', token);
-  const response = await fetch(refreshUrl);
-  const payload = await response.json();
-  const refreshedToken = payload?.access_token;
-  const refreshExpiresIn = Number(payload?.expires_in);
-  if (
-    !response.ok ||
-    typeof refreshedToken !== 'string' ||
-    !Number.isFinite(refreshExpiresIn) ||
-    refreshExpiresIn <= 0
-  ) {
-    console.error(
-      'Instagram access token refresh failed.',
-      response.status,
-      oauthErrorDiagnostics(payload),
-    );
-    throw new Error('Instagram access token refresh failed. Reconnect the account and try again.');
-  }
-  settings.accessTokenEncrypted = await encryptToken(refreshedToken, env);
-  settings.tokenExpiresAt = Date.now() + refreshExpiresIn * 1000;
-  await persistSettings();
-  return refreshedToken;
+  return token;
 }
 
 async function generateCaption(env, prompt, imageUrl) {
@@ -548,9 +523,13 @@ export class InstagramAutomationStore {
   }
 
   async startOAuth(request) {
-    if (!this.env.INSTAGRAM_CLIENT_ID || !this.env.INSTAGRAM_CLIENT_SECRET) {
+    if (
+      !this.env.INSTAGRAM_CLIENT_ID ||
+      !this.env.INSTAGRAM_CLIENT_SECRET ||
+      !this.env.INSTAGRAM_CONFIG_ID
+    ) {
       return jsonResponse(503, {
-        error: 'Set the Instagram App ID and Instagram App Secret on the Worker first.',
+        error: 'Set the Meta App ID, App Secret, and Unified Login configuration ID on the Worker first.',
       });
     }
     const requestUrl = new URL(request.url);
@@ -575,13 +554,13 @@ export class InstagramAutomationStore {
       returnOrigin,
       returnPath,
     });
-    const authorizationUrl = new URL('https://www.instagram.com/oauth/authorize');
+    const authorizationUrl = new URL('https://www.facebook.com/dialog/oauth');
     authorizationUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
+    authorizationUrl.searchParams.set('config_id', this.env.INSTAGRAM_CONFIG_ID);
+    authorizationUrl.searchParams.set('display', 'popup');
+    authorizationUrl.searchParams.set('prompt', 'login');
     authorizationUrl.searchParams.set('response_type', 'code');
     authorizationUrl.searchParams.set('redirect_uri', redirectUri);
-    authorizationUrl.searchParams.set('scope', INSTAGRAM_LOGIN_SCOPES);
-    authorizationUrl.searchParams.set('enable_fb_login', 'false');
-    authorizationUrl.searchParams.set('force_reauth', 'true');
     authorizationUrl.searchParams.set('state', state);
     return jsonResponse(200, { authorizationUrl: authorizationUrl.toString() });
   }
@@ -603,75 +582,64 @@ export class InstagramAutomationStore {
     const code = url.searchParams.get('code');
     if (!code || typeof storedState.redirectUri !== 'string') return status('authorization_failed');
 
-    const tokenResponse = await fetch('https://api.instagram.com/oauth/access_token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: this.env.INSTAGRAM_CLIENT_ID,
-        client_secret: this.env.INSTAGRAM_CLIENT_SECRET,
-        grant_type: 'authorization_code',
-        redirect_uri: storedState.redirectUri,
-        code,
-      }),
-    });
+    const tokenUrl = new URL(`${graphApiBase(this.env)}/oauth/access_token`);
+    tokenUrl.searchParams.set('client_id', this.env.INSTAGRAM_CLIENT_ID);
+    tokenUrl.searchParams.set('client_secret', this.env.INSTAGRAM_CLIENT_SECRET);
+    tokenUrl.searchParams.set('code', code);
+    tokenUrl.searchParams.set('redirect_uri', storedState.redirectUri);
+    const tokenResponse = await fetch(tokenUrl);
     const tokenPayload = await tokenResponse.json();
-    const shortLivedToken = Array.isArray(tokenPayload?.data)
-      ? tokenPayload.data[0]
-      : tokenPayload;
-    if (
-      !tokenResponse.ok ||
-      typeof shortLivedToken?.access_token !== 'string' ||
-      !['string', 'number'].includes(typeof shortLivedToken.user_id)
-    ) {
+    const accessToken = tokenPayload?.access_token;
+    if (!tokenResponse.ok || typeof accessToken !== 'string') {
       console.error(
-        'Instagram authorization-code exchange failed.',
+        'Meta authorization-code exchange failed.',
         tokenResponse.status,
         oauthErrorDiagnostics(tokenPayload),
       );
       return status('token_exchange_failed');
     }
 
-    const longLivedTokenUrl = new URL('https://graph.instagram.com/access_token');
-    longLivedTokenUrl.searchParams.set('grant_type', 'ig_exchange_token');
-    longLivedTokenUrl.searchParams.set('client_secret', this.env.INSTAGRAM_CLIENT_SECRET);
-    longLivedTokenUrl.searchParams.set('access_token', shortLivedToken.access_token);
-    const longLivedTokenResponse = await fetch(longLivedTokenUrl);
-    const longLivedTokenPayload = await longLivedTokenResponse.json();
-    const longLivedToken = longLivedTokenPayload?.access_token;
-    const tokenExpiresIn = Number(longLivedTokenPayload?.expires_in);
-    if (
-      !longLivedTokenResponse.ok ||
-      typeof longLivedToken !== 'string' ||
-      !Number.isFinite(tokenExpiresIn) ||
-      tokenExpiresIn <= 0
-    ) {
+    const businessUrl = new URL(`${graphApiBase(this.env)}/me`);
+    businessUrl.searchParams.set('fields', 'client_business_id');
+    const businessResponse = await fetch(businessUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const businessPayload = await businessResponse.json();
+    const clientBusinessId = businessPayload?.client_business_id;
+    if (!businessResponse.ok || !['string', 'number'].includes(typeof clientBusinessId)) {
       console.error(
-        'Instagram long-lived token exchange failed.',
-        longLivedTokenResponse.status,
-        oauthErrorDiagnostics(longLivedTokenPayload),
+        'Meta business identity lookup failed.',
+        businessResponse.status,
+        oauthErrorDiagnostics(businessPayload),
       );
-      return status('token_exchange_failed');
+      return status('identity_failed');
     }
 
-    const profileUrl = new URL(`${graphApiBase(this.env)}/me`);
-    profileUrl.searchParams.set('fields', 'user_id,username');
-    const profileResponse = await fetch(profileUrl, {
-      headers: { Authorization: `Bearer ${longLivedToken}` },
+    const accountsUrl = new URL(`${graphApiBase(this.env)}/me/assigned_instagram_accounts`);
+    accountsUrl.searchParams.set('fields', 'id,username');
+    const accountsResponse = await fetch(accountsUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
     });
-    const profilePayload = await profileResponse.json();
-    const profile = Array.isArray(profilePayload?.data)
-      ? profilePayload.data[0]
-      : profilePayload?.data ?? profilePayload;
-    const accountId = profile?.user_id ?? shortLivedToken.user_id;
+    const accountsPayload = await accountsResponse.json();
+    const accounts = Array.isArray(accountsPayload?.data) ? accountsPayload.data : [];
+    if (!accountsResponse.ok || accounts.length !== 1) {
+      console.error(
+        'Instagram account lookup failed.',
+        accountsResponse.status,
+        oauthErrorDiagnostics(accountsPayload),
+      );
+      return status('identity_failed');
+    }
+    const instagramAccount = accounts[0];
+    const accountId = instagramAccount?.id;
     if (
-      !profileResponse.ok ||
       !['string', 'number'].includes(typeof accountId) ||
-      typeof profile?.username !== 'string'
+      typeof instagramAccount?.username !== 'string'
     ) {
       console.error(
         'Instagram identity lookup failed.',
-        profileResponse.status,
-        oauthErrorDiagnostics(profilePayload),
+        accountsResponse.status,
+        oauthErrorDiagnostics(accountsPayload),
       );
       return status('identity_failed');
     }
@@ -679,12 +647,16 @@ export class InstagramAutomationStore {
     const instagramAccountId = String(accountId);
     const settings = await this.readSettings(accountId);
     settings.connected = true;
-    settings.username = profile.username;
+    settings.username = instagramAccount.username;
     settings.instagramUserId = instagramAccountId;
-    settings.authProvider = 'instagram_login';
-    delete settings.clientBusinessId;
-    settings.accessTokenEncrypted = await encryptToken(longLivedToken, this.env);
-    settings.tokenExpiresAt = Date.now() + tokenExpiresIn * 1000;
+    settings.authProvider = 'unified_login';
+    settings.clientBusinessId = String(clientBusinessId);
+    settings.accessTokenEncrypted = await encryptToken(accessToken, this.env);
+    const tokenExpiresIn = Number(tokenPayload?.expires_in);
+    settings.tokenExpiresAt =
+      Number.isFinite(tokenExpiresIn) && tokenExpiresIn > 0
+        ? Date.now() + tokenExpiresIn * 1000
+        : null;
     await this.saveSettings(instagramAccountId, settings);
 
     const sessionToken = randomToken();
@@ -773,11 +745,7 @@ export class InstagramAutomationStore {
     if (!settings.connected || !settings.instagramUserId) {
       return jsonResponse(400, { error: 'Connect the Instagram account before publishing.' });
     }
-    const token = await accessTokenFor(
-      settings,
-      this.env,
-      () => this.saveSettings(accountId, settings),
-    );
+    const token = await accessTokenFor(settings, this.env);
     const mediaId = await publishImage(
       this.env,
       token,
@@ -826,11 +794,7 @@ export class InstagramAutomationStore {
     await this.saveSettings(accountId, settings);
     try {
       const caption = await generateCaption(this.env, settings.prompt, imageUrl);
-      const token = await accessTokenFor(
-        settings,
-        this.env,
-        () => this.saveSettings(accountId, settings),
-      );
+      const token = await accessTokenFor(settings, this.env);
       const mediaId = await publishImage(
         this.env,
         token,

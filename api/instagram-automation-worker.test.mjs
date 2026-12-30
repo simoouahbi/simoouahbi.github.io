@@ -46,6 +46,7 @@ function createEnvironment(overrides = {}) {
     FRONTEND_URL: origin,
     INSTAGRAM_CLIENT_ID: 'test-meta-app-id',
     INSTAGRAM_CLIENT_SECRET: 'test-meta-app-secret',
+    INSTAGRAM_CONFIG_ID: 'test-unified-login-config',
     INSTAGRAM_ENCRYPTION_KEY: encryptionKey,
     INSTAGRAM_GRAPH_API_VERSION: 'v27.0',
     INSTAGRAM_STORE: {
@@ -142,9 +143,19 @@ test('OAuth start requires Instagram application credentials', async () => {
     missingCredentials.env,
   );
   assert.equal(credentialsResponse.status, 503);
+
+  const missingConfiguration = createEnvironment({ INSTAGRAM_CONFIG_ID: '' });
+  const configurationResponse = await worker.fetch(
+    apiRequest('/api/instagram/oauth/start', {
+      method: 'POST',
+      token: null,
+    }),
+    missingConfiguration.env,
+  );
+  assert.equal(configurationResponse.status, 503);
 });
 
-test('OAuth start returns a state-bound Instagram Login authorization URL without Facebook login', async () => {
+test('OAuth start requests Unified Login and prompts for Instagram or Facebook login', async () => {
   const { env, ctx } = createEnvironment();
   const response = await worker.fetch(
     apiRequest('/api/instagram/oauth/start', {
@@ -156,17 +167,14 @@ test('OAuth start returns a state-bound Instagram Login authorization URL withou
   assert.equal(response.status, 200);
   const { authorizationUrl } = await response.json();
   const authorization = new URL(authorizationUrl);
-  assert.equal(authorization.origin, 'https://www.instagram.com');
-  assert.equal(authorization.pathname, '/oauth/authorize');
+  assert.equal(authorization.origin, 'https://www.facebook.com');
+  assert.equal(authorization.pathname, '/dialog/oauth');
   assert.equal(authorization.searchParams.get('client_id'), 'test-meta-app-id');
+  assert.equal(authorization.searchParams.get('config_id'), 'test-unified-login-config');
+  assert.equal(authorization.searchParams.get('prompt'), 'login');
+  assert.equal(authorization.searchParams.get('display'), 'popup');
   assert.equal(authorization.searchParams.get('response_type'), 'code');
-  assert.equal(
-    authorization.searchParams.get('scope'),
-    'instagram_business_basic,instagram_business_content_publish',
-  );
-  assert.equal(authorization.searchParams.get('enable_fb_login'), 'false');
-  assert.equal(authorization.searchParams.get('force_reauth'), 'true');
-  assert.equal(authorization.searchParams.has('config_id'), false);
+  assert.equal(authorization.searchParams.has('scope'), false);
   assert.equal(
     authorization.searchParams.get('redirect_uri'),
     'https://worker.example/oauth/callback',
@@ -236,39 +244,36 @@ test('OAuth rejects return paths that do not point to the Instagram Agent page',
   }
 });
 
-test('OAuth sessions and settings are isolated for each authorized Instagram account', async () => {
+test('Unified Login stores isolated sessions and settings for each Instagram account', async () => {
   const { env, ctx } = createEnvironment();
   await oauthState(ctx, 'account-one-state', secondaryOrigin);
   await oauthState(ctx, 'account-two-state');
   const originalFetch = globalThis.fetch;
   const tokenExchangeRequests = [];
-  const longLivedTokenRequests = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.origin === 'https://api.instagram.com' && url.pathname === '/oauth/access_token') {
-      const form = new URLSearchParams(init.body);
-      tokenExchangeRequests.push({ url, init, form });
-      const accountNumber = form.get('code').endsWith('one') ? 'one' : 'two';
+    if (
+      url.origin === 'https://graph.facebook.com' &&
+      url.pathname === '/v27.0/oauth/access_token'
+    ) {
+      tokenExchangeRequests.push(url);
+      const accountNumber = url.searchParams.get('code').endsWith('one') ? 'one' : 'two';
       return Response.json({
-        data: [{
-          access_token: `short-token-${accountNumber}`,
-          user_id: accountNumber === 'one' ? '42' : '84',
-        }],
-      });
-    }
-    if (url.origin === 'https://graph.instagram.com' && url.pathname === '/access_token') {
-      longLivedTokenRequests.push(url);
-      const accountNumber = url.searchParams.get('access_token').endsWith('one') ? 'one' : 'two';
-      return Response.json({
-        access_token: `long-token-${accountNumber}`,
+        access_token: `business-token-${accountNumber}`,
         expires_in: 5_184_000,
       });
     }
     if (url.pathname === '/v27.0/me') {
-      const firstAccount = init.headers.Authorization === 'Bearer long-token-one';
+      const firstAccount = init.headers.Authorization === 'Bearer business-token-one';
+      return Response.json({
+        client_business_id: firstAccount ? 'business-one' : 'business-two',
+      });
+    }
+    if (url.pathname === '/v27.0/me/assigned_instagram_accounts') {
+      const firstAccount = init.headers.Authorization === 'Bearer business-token-one';
       return Response.json({
         data: [{
-          user_id: firstAccount ? '42' : '84',
+          id: firstAccount ? '42' : '84',
           username: firstAccount ? 'instagram-owner-one' : 'instagram-owner-two',
         }],
       });
@@ -296,29 +301,26 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
     assert.ok(secondToken);
     assert.equal(tokenExchangeRequests.length, 2);
     assert.deepEqual(
-      tokenExchangeRequests.map(({ init, form }) => [
-        init.method,
-        form.get('grant_type'),
-        form.get('redirect_uri'),
-      ]),
-      [
-        ['POST', 'authorization_code', 'https://worker.example/oauth/callback'],
-        ['POST', 'authorization_code', 'https://worker.example/oauth/callback'],
-      ],
-    );
-    assert.deepEqual(
-      longLivedTokenRequests.map((url) => [
-        url.searchParams.get('grant_type'),
+      tokenExchangeRequests.map((url) => [
+        url.searchParams.get('client_id'),
         url.searchParams.get('client_secret'),
+        url.searchParams.get('code'),
+        url.searchParams.get('redirect_uri'),
       ]),
       [
-        ['ig_exchange_token', 'test-meta-app-secret'],
-        ['ig_exchange_token', 'test-meta-app-secret'],
+        [
+          'test-meta-app-id',
+          'test-meta-app-secret',
+          'oauth-code-one',
+          'https://worker.example/oauth/callback',
+        ],
+        [
+          'test-meta-app-id',
+          'test-meta-app-secret',
+          'oauth-code-two',
+          'https://worker.example/oauth/callback',
+        ],
       ],
-    );
-    assert.deepEqual(
-      longLivedTokenRequests.map((url) => url.searchParams.get('access_token')),
-      ['short-token-one', 'short-token-two'],
     );
     assert.equal(new URL(firstCallback.headers.get('Location')).origin, secondaryOrigin);
     assert.notEqual(firstToken, secondToken);
@@ -333,7 +335,7 @@ test('OAuth sessions and settings are isolated for each authorized Instagram acc
     );
     assert.equal((await firstSettings.json()).username, 'instagram-owner-one');
     assert.equal((await secondSettings.json()).username, 'instagram-owner-two');
-    assert.equal(await store.readSettings('42').then((settings) => settings.authProvider), 'instagram_login');
+    assert.equal(await store.readSettings('42').then((settings) => settings.authProvider), 'unified_login');
     assert.ok(await store.readSettings('42').then((settings) => settings.tokenExpiresAt > Date.now()));
 
     const disconnected = await worker.fetch(
@@ -380,7 +382,7 @@ test('OAuth token failures log Meta error identifiers without credentials or mes
     assert.match(callback.headers.get('Location'), /instagram=token_exchange_failed/);
     assert.deepEqual(logs, [
       [
-        'Instagram authorization-code exchange failed.',
+        'Meta authorization-code exchange failed.',
         400,
         {
           type: 'OAuthException',
@@ -455,27 +457,19 @@ test('settings endpoints require a session and daily schedules need multiple HTT
   assert.equal(unsafeImage.status, 400);
 });
 
-test('manual publishing refreshes near-expiry tokens and does not expose tokens in status', async () => {
+test('manual publishing uses the Unified Login token and does not expose it in status', async () => {
   const { env, ctx } = createEnvironment();
   await oauthState(ctx);
   const originalFetch = globalThis.fetch;
   const graphCalls = [];
-  const refreshCalls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
-    if (url.origin === 'https://api.instagram.com' && url.pathname === '/oauth/access_token')
-      return Response.json({ data: [{ access_token: 'short-token', user_id: '42' }] });
-    if (url.origin === 'https://graph.instagram.com' && url.pathname === '/access_token')
-      return Response.json({ access_token: 'instagram-long-token', expires_in: 5_184_000 });
-    if (url.origin === 'https://graph.instagram.com' && url.pathname === '/refresh_access_token') {
-      refreshCalls.push(url);
-      return Response.json({
-        access_token: 'instagram-refreshed-token',
-        expires_in: 5_184_000,
-      });
-    }
+    if (url.pathname === '/v27.0/oauth/access_token')
+      return Response.json({ access_token: 'business-token', expires_in: 5_184_000 });
     if (url.pathname === '/v27.0/me')
-      return Response.json({ data: [{ user_id: '42', username: 'instagram-owner' }] });
+      return Response.json({ client_business_id: 'business-42' });
+    if (url.pathname === '/v27.0/me/assigned_instagram_accounts')
+      return Response.json({ data: [{ id: '42', username: 'instagram-owner' }] });
 
     graphCalls.push({ url, init });
     if (url.pathname.endsWith('/content_publishing_limit'))
@@ -516,20 +510,15 @@ test('manual publishing refreshes near-expiry tokens and does not expose tokens 
     const published = await publishResponse.json();
     assert.equal(published.mediaId, 'published-media-1');
     assert.equal(published.settings.lastMediaId, 'published-media-1');
-    assert.equal(JSON.stringify(published).includes('instagram-refreshed-token'), false);
-    assert.equal(refreshCalls.length, 1);
-    assert.equal(refreshCalls[0].searchParams.get('grant_type'), 'ig_refresh_token');
-    assert.equal(refreshCalls[0].searchParams.get('access_token'), 'instagram-long-token');
+    assert.equal(JSON.stringify(published).includes('business-token'), false);
 
     const createMediaCall = graphCalls.find(
       ({ url, init }) => url.pathname.endsWith('/media') && init.method === 'POST',
     );
     assert.ok(createMediaCall);
-    assert.equal(createMediaCall.url.origin, 'https://graph.instagram.com');
-    assert.equal(createMediaCall.init.headers.Authorization, 'Bearer instagram-refreshed-token');
-    assert.ok(
-      (await store.readSettings('42')).tokenExpiresAt > Date.now() + 7 * 24 * 60 * 60 * 1000,
-    );
+    assert.equal(createMediaCall.url.origin, 'https://graph.facebook.com');
+    assert.equal(createMediaCall.init.headers.Authorization, 'Bearer business-token');
+    assert.ok((await store.readSettings('42')).tokenExpiresAt > Date.now());
     assert.equal(
       new URLSearchParams(createMediaCall.init.body).get('image_url'),
       'https://images.example/first-post.jpg',
@@ -546,7 +535,7 @@ test('manual publishing refreshes near-expiry tokens and does not expose tokens 
     const statusBody = await statusResponse.text();
     assert.equal(statusResponse.status, 200);
     assert.equal(statusBody.includes('accessTokenEncrypted'), false);
-    assert.equal(statusBody.includes('instagram-refreshed-token'), false);
+    assert.equal(statusBody.includes('business-token'), false);
   } finally {
     globalThis.fetch = originalFetch;
   }
