@@ -275,6 +275,7 @@ test('Unified Login stores isolated sessions and settings for each Instagram acc
         data: [{
           id: firstAccount ? '42' : '84',
           username: firstAccount ? 'instagram-owner-one' : 'instagram-owner-two',
+          profile_picture_url: `https://cdn.instagram.example/${firstAccount ? 'one' : 'two'}.jpg`,
         }],
       });
     }
@@ -338,11 +339,57 @@ test('Unified Login stores isolated sessions and settings for each Instagram acc
     assert.equal(await store.readSettings('42').then((settings) => settings.authProvider), 'unified_login');
     assert.ok(await store.readSettings('42').then((settings) => settings.tokenExpiresAt > Date.now()));
 
+    const firstPublicStatus = await worker.fetch(
+      apiRequest('/api/instagram/public-status', {
+        token: null,
+        headers: { Origin: secondaryOrigin },
+      }),
+      env,
+    );
+    assert.deepEqual(await firstPublicStatus.json(), {
+      connected: true,
+      username: 'instagram-owner-one',
+      avatarUrl: 'https://cdn.instagram.example/one.jpg',
+    });
+    const secondPublicStatus = await worker.fetch(
+      apiRequest('/api/instagram/public-status', { token: null }),
+      env,
+    );
+    assert.deepEqual(await secondPublicStatus.json(), {
+      connected: true,
+      username: 'instagram-owner-two',
+      avatarUrl: 'https://cdn.instagram.example/two.jpg',
+    });
+    const unrelatedPublicStatus = await worker.fetch(
+      apiRequest('/api/instagram/public-status', {
+        token: null,
+        headers: { Origin: additionalClientOrigins[0] },
+      }),
+      env,
+    );
+    assert.deepEqual(await unrelatedPublicStatus.json(), {
+      connected: false,
+      username: null,
+      avatarUrl: null,
+    });
+
     const disconnected = await worker.fetch(
       apiRequest('/api/instagram/disconnect', { method: 'POST', token: firstToken }),
       env,
     );
     assert.equal(disconnected.status, 200);
+    const disconnectedPublicStatus = await worker.fetch(
+      apiRequest('/api/instagram/public-status', {
+        token: null,
+        headers: { Origin: secondaryOrigin },
+      }),
+      env,
+    );
+    assert.deepEqual(await disconnectedPublicStatus.json(), {
+      connected: false,
+      username: null,
+      avatarUrl: null,
+    });
     assert.equal(
       (await worker.fetch(apiRequest('/api/instagram/status', { token: secondToken }), env)).status,
       200,
