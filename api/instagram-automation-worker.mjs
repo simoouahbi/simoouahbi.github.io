@@ -13,9 +13,14 @@ const DEFAULT_PROMPT = [
   'available in the URL. Avoid unsupported claims and excessive hashtags. Return only the caption.',
 ].join(' ');
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 3000;
 const MAX_CAPTION_CHARS = 2200;
 const MAX_MEDIA_URLS = 30;
+const MAX_UPLOADED_MEDIA = 10;
+const MAX_SCHEDULE_TIMES = 10;
+const MAX_MEDIA_STORAGE_BYTES = 900 * 1024 * 1024;
+const MEDIA_STORAGE_RESERVE_BYTES = 7 * 1024 * 1024;
 const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const encoder = new TextEncoder();
 
@@ -64,6 +69,30 @@ async function readJson(request) {
   if (encoder.encode(text).byteLength > MAX_BODY_BYTES)
     throw new RangeError('Request body is too large.');
   return JSON.parse(text);
+}
+
+async function readLimitedBytes(request, maxBytes, errorMessage) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new TypeError('Choose a JPEG image file.');
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new RangeError(errorMessage);
+    }
+    chunks.push(value);
+  }
+  const result = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
 }
 
 function forwardToStore(request, env, pathname) {
@@ -124,6 +153,21 @@ export default {
         return new Response('Instagram connection failed. Check the Worker logs and try again.', {
           status: 503,
         });
+      }
+    }
+
+    if (url.pathname.startsWith('/media/')) {
+      if (!['GET', 'HEAD'].includes(request.method)) {
+        return new Response('Method not allowed.', {
+          status: 405,
+          headers: { Allow: 'GET, HEAD' },
+        });
+      }
+      try {
+        return await forwardToStore(request, env, url.pathname);
+      } catch (error) {
+        console.error('Instagram public image request failed.', error);
+        return new Response('Image unavailable.', { status: 503 });
       }
     }
 
@@ -210,10 +254,13 @@ function defaultSettings() {
     instagramAvatarUrl: null,
     imageUrls: [],
     time: DEFAULT_TIME,
+    scheduleTimes: [DEFAULT_TIME],
     timeZone: DEFAULT_TIME_ZONE,
     prompt: DEFAULT_PROMPT,
     enabled: false,
     lastAttemptDate: null,
+    lastAttemptTimes: [],
+    uploadedMedia: [],
     lastStatus: 'not_configured',
     lastMessage: null,
     lastMediaId: null,
@@ -226,6 +273,11 @@ function publicSettings(value) {
     username: value.username ?? null,
     imageUrls: Array.isArray(value.imageUrls) ? value.imageUrls : [],
     time: value.time ?? DEFAULT_TIME,
+    scheduleTimes:
+      Array.isArray(value.scheduleTimes) && value.scheduleTimes.length
+        ? value.scheduleTimes
+        : [value.time ?? DEFAULT_TIME],
+    uploadedMediaCount: Array.isArray(value.uploadedMedia) ? value.uploadedMedia.length : 0,
     timeZone: value.timeZone ?? DEFAULT_TIME_ZONE,
     prompt: value.prompt ?? DEFAULT_PROMPT,
     enabled: Boolean(value.enabled),
@@ -534,6 +586,8 @@ export class InstagramAutomationStore {
     const url = new URL(request.url);
     const { pathname } = url;
     if (pathname === '/oauth/callback' && request.method === 'GET') return this.completeOAuth(url);
+    if (pathname.startsWith('/media/') && ['GET', 'HEAD'].includes(request.method))
+      return this.readPublicMedia(pathname, request.method);
     if (pathname === '/internal/scheduled' && request.method === 'POST') {
       await this.runScheduled();
       return jsonResponse(200, { ok: true });
@@ -552,6 +606,8 @@ export class InstagramAutomationStore {
     }
     if (pathname === `${API_PREFIX}/settings` && request.method === 'PUT')
       return this.updateSettings(request, session.accountId);
+    if (pathname === `${API_PREFIX}/media` && request.method === 'POST')
+      return this.uploadMedia(request, session.accountId);
     if (pathname === `${API_PREFIX}/preview` && request.method === 'POST')
       return this.preview(request);
     if (pathname === `${API_PREFIX}/publish` && request.method === 'POST')
@@ -731,8 +787,22 @@ export class InstagramAutomationStore {
     } catch {
       return jsonResponse(400, { error: 'Choose a valid IANA timezone.' });
     }
-    if (!validTime(body.time))
-      return jsonResponse(400, { error: 'Choose a time on a 15-minute boundary.' });
+    const rawScheduleTimes = Array.isArray(body.scheduleTimes)
+      ? body.scheduleTimes
+      : [body.time ?? current.time];
+    if (
+      rawScheduleTimes.length < 1 ||
+      rawScheduleTimes.length > MAX_SCHEDULE_TIMES ||
+      !rawScheduleTimes.every(validTime)
+    ) {
+      return jsonResponse(400, {
+        error: `Choose between 1 and ${MAX_SCHEDULE_TIMES} schedule times on 15-minute boundaries.`,
+      });
+    }
+    const scheduleTimes = [...new Set(rawScheduleTimes)].sort();
+    if (scheduleTimes.length !== rawScheduleTimes.length) {
+      return jsonResponse(400, { error: 'Schedule times must be unique.' });
+    }
     if (
       typeof body.prompt !== 'string' ||
       !body.prompt.trim() ||
@@ -759,13 +829,111 @@ export class InstagramAutomationStore {
     const updated = {
       ...current,
       imageUrls,
-      time: body.time,
+      time: scheduleTimes[0],
+      scheduleTimes,
       timeZone,
       prompt: body.prompt.trim(),
       enabled,
+      uploadedMedia: (current.uploadedMedia ?? []).filter(({ url }) =>
+        imageUrls.includes(url),
+      ),
     };
     await this.saveSettings(accountId, updated);
+    const retainedMedia = new Set(updated.uploadedMedia.map(({ key }) => key));
+    for (const { key } of current.uploadedMedia ?? []) {
+      if (!retainedMedia.has(key)) await this.ctx.storage.delete(key);
+    }
     return jsonResponse(200, publicSettings(updated));
+  }
+
+  async uploadMedia(request, accountId) {
+    const settings = await this.readSettings(accountId);
+    if (!settings.connected) {
+      return jsonResponse(400, { error: 'Connect Instagram before uploading images.' });
+    }
+    const libraryUrls = new Set([
+      ...(settings.imageUrls ?? []),
+      ...(settings.uploadedMedia ?? []).map(({ url }) => url),
+    ]);
+    if (libraryUrls.size >= MAX_MEDIA_URLS) {
+      return jsonResponse(400, {
+        error: `Keep no more than ${MAX_MEDIA_URLS} images in the library.`,
+      });
+    }
+    if ((settings.uploadedMedia ?? []).length >= MAX_UPLOADED_MEDIA) {
+      return jsonResponse(400, {
+        error: `Upload no more than ${MAX_UPLOADED_MEDIA} JPEG files per Instagram account.`,
+      });
+    }
+    if (!/^image\/jpeg(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+      return jsonResponse(415, { error: 'Choose a JPEG image file.' });
+    }
+    const contentLength = Number(request.headers.get('Content-Length') ?? 0);
+    if (contentLength > MAX_IMAGE_BYTES) {
+      return jsonResponse(413, { error: 'Each JPEG image must be 7 MB or smaller.' });
+    }
+    const imageBytes = await readLimitedBytes(
+      request,
+      MAX_IMAGE_BYTES,
+      'Each JPEG image must be 7 MB or smaller.',
+    );
+    if (!imageBytes.byteLength) return jsonResponse(400, { error: 'Choose a JPEG image file.' });
+    if (
+      imageBytes[0] !== 0xff ||
+      imageBytes[1] !== 0xd8 ||
+      imageBytes[2] !== 0xff
+    ) {
+      return jsonResponse(400, { error: 'The selected file is not a valid JPEG image.' });
+    }
+    const databaseSize = this.ctx.storage.sql?.databaseSize;
+    if (
+      typeof databaseSize === 'number' &&
+      databaseSize + imageBytes.byteLength + MEDIA_STORAGE_RESERVE_BYTES >
+        MAX_MEDIA_STORAGE_BYTES
+    ) {
+      return jsonResponse(507, {
+        error: 'Instagram image storage is nearly full. Remove unused uploaded images and try again.',
+      });
+    }
+
+    const workerOrigin = new URL(request.url).searchParams.get('_worker_origin');
+    let publicOrigin;
+    try {
+      const parsed = new URL(workerOrigin);
+      if (parsed.protocol !== 'https:') throw new TypeError('HTTPS is required.');
+      publicOrigin = parsed.origin;
+    } catch {
+      return jsonResponse(503, { error: 'The public Instagram Worker URL is unavailable.' });
+    }
+    const mediaId = randomToken(18);
+    const key = `instagram-media:${accountId}:${mediaId}`;
+    const publicUrl = new URL(`/media/${encodeURIComponent(accountId)}/${mediaId}.jpg`, publicOrigin)
+      .toString();
+    await this.ctx.storage.put(key, imageBytes);
+    settings.uploadedMedia = [...(settings.uploadedMedia ?? []), { key, url: publicUrl }];
+    await this.saveSettings(accountId, settings);
+    return jsonResponse(201, {
+      imageUrl: publicUrl,
+      uploadedMediaCount: settings.uploadedMedia.length,
+    });
+  }
+
+  async readPublicMedia(pathname, method) {
+    const match = pathname.match(/^\/media\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\.jpg$/);
+    if (!match) return new Response('Not found.', { status: 404 });
+    const [, accountId, mediaId] = match;
+    const key = `instagram-media:${accountId}:${mediaId}`;
+    const imageBytes = await this.ctx.storage.get(key);
+    if (!(imageBytes instanceof Uint8Array)) return new Response('Not found.', { status: 404 });
+    return new Response(method === 'HEAD' ? null : imageBytes, {
+      status: 200,
+      headers: {
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Length': String(imageBytes.byteLength),
+        'Content-Type': 'image/jpeg',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
   }
 
   async preview(request) {
@@ -816,6 +984,9 @@ export class InstagramAutomationStore {
 
   async disconnect(accountId) {
     const currentSettings = await this.readSettings(accountId);
+    for (const { key } of currentSettings.uploadedMedia ?? []) {
+      await this.ctx.storage.delete(key);
+    }
     if (typeof currentSettings.publicSiteOrigin === 'string') {
       const siteKey = instagramPublicSiteKey(currentSettings.publicSiteOrigin);
       if ((await this.ctx.storage.get(siteKey)) === String(accountId)) {
@@ -842,14 +1013,29 @@ export class InstagramAutomationStore {
     }
   }
 
-  async runScheduledForAccount(accountId, settings) {
+  async runScheduledForAccount(accountId, settings, nowDate = new Date()) {
     if (!settings.enabled || !settings.connected || !settings.instagramUserId) return;
-    const now = localDateAndTime(new Date(), settings.timeZone);
-    if (now.time !== settings.time || settings.lastAttemptDate === now.date) return;
+    const now = localDateAndTime(nowDate, settings.timeZone);
+    const scheduleTimes =
+      Array.isArray(settings.scheduleTimes) && settings.scheduleTimes.length
+        ? settings.scheduleTimes
+        : [settings.time];
+    if (!scheduleTimes.includes(now.time)) return;
+    let lastAttemptTimes = [];
+    if (settings.lastAttemptDate === now.date) {
+      lastAttemptTimes =
+        Array.isArray(settings.lastAttemptTimes) && settings.lastAttemptTimes.length > 0
+          ? settings.lastAttemptTimes
+          : [settings.time];
+    }
+    if (lastAttemptTimes.includes(now.time)) return;
     if (!settings.imageUrls.length) return;
 
-    const imageUrl = settings.imageUrls[dayIndex(now.date) % settings.imageUrls.length];
+    const scheduleIndex = scheduleTimes.indexOf(now.time);
+    const imageIndex = (dayIndex(now.date) + scheduleIndex) % settings.imageUrls.length;
+    const imageUrl = settings.imageUrls[imageIndex];
     settings.lastAttemptDate = now.date;
+    settings.lastAttemptTimes = [...lastAttemptTimes, now.time];
     settings.lastStatus = 'publishing';
     settings.lastMessage = 'Scheduled post is being sent to Instagram.';
     await this.saveSettings(accountId, settings);

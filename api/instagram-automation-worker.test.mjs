@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createCipheriv, createHash } from 'node:crypto';
 import { test } from 'node:test';
 import worker, { InstagramAutomationStore } from './instagram-automation-worker.mjs';
 
@@ -502,6 +502,232 @@ test('settings endpoints require a session and daily schedules need multiple HTT
     env,
   );
   assert.equal(unsafeImage.status, 400);
+
+  const duplicateTimes = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['https://images.example/post-one.jpg', 'https://images.example/post-two.jpg'],
+        scheduleTimes: ['09:00', '09:00'],
+        prompt: 'Write a useful caption.',
+        enabled: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(duplicateTimes.status, 400);
+
+  const tooManyTimes = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['https://images.example/post-one.jpg', 'https://images.example/post-two.jpg'],
+        scheduleTimes: [
+          '00:00',
+          '02:00',
+          '04:00',
+          '06:00',
+          '08:00',
+          '10:00',
+          '12:00',
+          '14:00',
+          '16:00',
+          '18:00',
+          '20:00',
+        ],
+        prompt: 'Write a useful caption.',
+        enabled: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(tooManyTimes.status, 400);
+
+  const validTimes = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['https://images.example/post-one.jpg', 'https://images.example/post-two.jpg'],
+        scheduleTimes: ['09:00', '12:00', '15:00', '18:00', '21:00'],
+        prompt: 'Write a useful caption.',
+        enabled: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(validTimes.status, 200);
+  assert.deepEqual((await validTimes.json()).scheduleTimes, [
+    '09:00',
+    '12:00',
+    '15:00',
+    '18:00',
+    '21:00',
+  ]);
+});
+
+test('JPEG uploads require an Instagram session and are served from unguessable public URLs', async () => {
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const upload = (token, contentType, bytes) =>
+    worker.fetch(
+      new Request('https://worker.example/api/instagram/media', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          'Content-Type': contentType,
+        },
+        body: bytes,
+      }),
+      env,
+    );
+
+  assert.equal((await upload(null, 'image/jpeg', Uint8Array.from([0xff, 0xd8, 0xff]))).status, 401);
+  assert.equal((await upload(ownerSessionToken, 'image/png', Uint8Array.from([0xff, 0xd8, 0xff]))).status, 415);
+  assert.equal((await upload(ownerSessionToken, 'image/jpeg', Uint8Array.from([0x00, 0x01, 0x02]))).status, 400);
+
+  const uploaded = await upload(
+    ownerSessionToken,
+    'image/jpeg',
+    Uint8Array.from([0xff, 0xd8, 0xff, 0x01]),
+  );
+  assert.equal(uploaded.status, 201);
+  const { imageUrl, uploadedMediaCount } = await uploaded.json();
+  assert.equal(uploadedMediaCount, 1);
+  assert.match(imageUrl, /^https:\/\/worker\.example\/media\/42\/[A-Za-z0-9_-]+\.jpg$/);
+
+  const publicImage = await worker.fetch(new Request(imageUrl), env);
+  assert.equal(publicImage.status, 200);
+  assert.equal(publicImage.headers.get('Content-Type'), 'image/jpeg');
+  assert.deepEqual(
+    new Uint8Array(await publicImage.arrayBuffer()),
+    Uint8Array.from([0xff, 0xd8, 0xff, 0x01]),
+  );
+
+  const settings = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: [],
+        scheduleTimes: ['09:00'],
+        prompt: 'Write a useful caption.',
+        enabled: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(settings.status, 200);
+  assert.equal((await settings.json()).uploadedMediaCount, 0);
+  assert.equal((await worker.fetch(new Request(imageUrl), env)).status, 404);
+});
+
+test('image uploads are capped at ten per connected Instagram account', async () => {
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const image = Uint8Array.from([0xff, 0xd8, 0xff, 0x01]);
+  let uploadedCount = 0;
+  for (let index = 0; index < 10; index += 1) {
+    const response = await worker.fetch(
+      new Request('https://worker.example/api/instagram/media', {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          Authorization: `Bearer ${ownerSessionToken}`,
+          'Content-Type': 'image/jpeg',
+        },
+        body: image,
+      }),
+      env,
+    );
+    assert.equal(response.status, 201);
+    uploadedCount = (await response.json()).uploadedMediaCount;
+  }
+  assert.equal(uploadedCount, 10);
+  const overLimit = await worker.fetch(
+    new Request('https://worker.example/api/instagram/media', {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        Authorization: `Bearer ${ownerSessionToken}`,
+        'Content-Type': 'image/jpeg',
+      },
+      body: image,
+    }),
+    env,
+  );
+  assert.equal(overLimit.status, 400);
+});
+
+test('daily scheduler publishes once at each configured time and avoids duplicate attempts', async () => {
+  const { env, ctx } = createEnvironment({
+    AI: { run: async () => ({ response: 'A scheduled caption.' }) },
+  });
+  const iv = Buffer.alloc(12, 4);
+  const cipher = createCipheriv('aes-256-gcm', Buffer.alloc(32, 9), iv);
+  const encryptedToken = Buffer.concat([
+    cipher.update('scheduled-token'),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]);
+  const store = new InstagramAutomationStore(ctx, env);
+  const settings = {
+    ...(await store.readSettings('42')),
+    connected: true,
+    instagramUserId: '42',
+    authProvider: 'unified_login',
+    accessTokenEncrypted: `${iv.toString('base64')}.${encryptedToken.toString('base64')}`,
+    tokenExpiresAt: Date.now() + 60_000,
+    imageUrls: ['https://images.example/one.jpg', 'https://images.example/two.jpg'],
+    scheduleTimes: ['09:00', '12:00'],
+    timeZone: 'UTC',
+    enabled: true,
+  };
+  await store.saveSettings('42', settings);
+  const originalFetch = globalThis.fetch;
+  const publishedImages = [];
+  let containerNumber = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/content_publishing_limit')) {
+      return Response.json({ data: [{ quota_usage: 0 }] });
+    }
+    if (url.pathname.endsWith('/media') && init.method === 'POST') {
+      const body = new URLSearchParams(String(init.body));
+      publishedImages.push(body.get('image_url'));
+      containerNumber += 1;
+      return Response.json({ id: `scheduled-container-${containerNumber}` });
+    }
+    if (url.pathname.includes('/scheduled-container-')) {
+      return Response.json({ status_code: 'FINISHED' });
+    }
+    if (url.pathname.endsWith('/media_publish')) {
+      return Response.json({ id: `scheduled-media-${containerNumber}` });
+    }
+    throw new Error(`Unexpected mocked Instagram endpoint: ${url}`);
+  };
+
+  try {
+    const morning = new Date('2026-01-01T09:00:00.000Z');
+    const noon = new Date('2026-01-01T12:00:00.000Z');
+    await store.runScheduledForAccount('42', await store.readSettings('42'), morning);
+    await store.runScheduledForAccount('42', await store.readSettings('42'), morning);
+    await store.runScheduledForAccount('42', await store.readSettings('42'), noon);
+    assert.equal(publishedImages.length, 2);
+    assert.equal(new Set(publishedImages).size, 2);
+    assert.deepEqual((await store.readSettings('42')).lastAttemptTimes, ['09:00', '12:00']);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('manual publishing uses the Unified Login token and does not expose it in status', async () => {

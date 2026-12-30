@@ -4,6 +4,10 @@ The GitHub Pages site is static. OAuth, encrypted token storage, caption generat
 
 Publishing uses Meta's official Instagram API with Unified Login. The login dialog offers both Instagram and Facebook sign-in; `prompt=login` ensures users see both choices. It supports scheduled single-photo posts from public JPEG URLs; it does not automate the Instagram website or create accounts.
 
+The dashboard can upload up to 10 JPEGs (7 MiB per file) to the Instagram Worker; the image library supports up to 30 total image URLs. Uploaded files are served from the Worker at public, unguessable URLs so Meta can fetch them. Only upload images intended to be publicly viewable. Removing an uploaded URL and saving settings, or disconnecting the account, deletes that Worker-hosted copy.
+
+Each account can schedule up to 10 posts per local day at distinct 15-minute times. Automatic publishing is off until explicitly enabled. The Worker records each attempted time per local date to avoid duplicates and checks Meta's publishing limit before each post.
+
 ## One provider app for all repository sites
 
 Each account repository serves its own Instagram dashboard at `/instagram-automation.html`. All 11 site deployments use the shared `eco-instagram-automation` Worker and one Meta app; they have 10 distinct origins because the `0661619230.github.io` project site is hosted under the `simoouahbighalinoa.github.io/0661619230.github.io/` path. The Worker returns OAuth sessions to the site that started the connection. The repositories do not need separate Meta apps or Instagram app credentials:
@@ -21,6 +25,7 @@ Creating a separate Worker, callback URL, and Meta app for every GitHub reposito
 - The app must use **Instagram API with Unified Login** and request `instagram_basic` and `instagram_content_publish`.
 - Unified Login can use Instagram or Facebook credentials and does not require the Instagram professional account to be linked to a Facebook Page. The client's business portfolio is required.
 - Instagram must be able to fetch the image URL without signing in. The publishing API supports JPEG for image posts.
+- The dashboard accepts JPEG uploads up to 7 MiB each and hosts them in the SQLite-backed Instagram Durable Object; uploaded URLs are public to anyone who has the unguessable URL.
 - In Development mode, each Instagram account must have a role/tester access in the Meta app. General access may require Meta App Review and Advanced Access.
 - Every visitor authorizes their own Instagram account. Settings and encrypted tokens are isolated per Instagram user ID.
 - The public More Links badge shows the connected username and profile photo only on the site that started that account's OAuth flow. It never exposes access tokens or publishing settings.
@@ -83,8 +88,8 @@ https://<account>.github.io/instagram-automation.html
 ## 4. Connect and use the dashboard
 
 1. Select **Log in with Instagram** in Meta's official dialog and approve the requested permissions/assets. Unified Login requires the client to have a business portfolio and share the Instagram professional account with the app.
-2. Add at least one publicly accessible JPEG URL and save settings.
+2. Select JPEG files in the Image library or paste public HTTPS JPEG URLs. Save settings to keep your image list.
 3. Generate a caption preview, review/edit the caption, then confirm **Publish reviewed post now** for a one-time post.
-4. To schedule one daily post, add at least two image URLs, choose the time and IANA time zone, enable the schedule, and save. The Worker rotates through the URL list and attempts no more than one scheduled post per local day.
+4. To schedule posts, add at least two image URLs, choose one or more distinct 15-minute times and an IANA time zone, enable the schedule, and save. The Worker rotates through the image list, attempts each scheduled time no more than once per local day, and supports up to 10 scheduled posts per day.
 
 AI caption generation receives the prompt and URL only; it does not inspect the image itself. A preview is never published. Automatic publishing remains off until explicitly enabled in the dashboard.
