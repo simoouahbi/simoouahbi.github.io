@@ -4,9 +4,15 @@ The GitHub Pages site is static. OAuth, encrypted token storage, caption generat
 
 Publishing uses Meta's official Instagram API with Unified Login. The login dialog offers both Instagram and Facebook sign-in; `prompt=login` ensures users see both choices. It supports scheduled single-photo posts from public JPEG URLs; it does not automate the Instagram website or create accounts.
 
-The dashboard can upload up to 10 JPEGs (7 MiB per file) to the Instagram Worker; the image library supports up to 30 total image URLs. Uploaded files are served from the Worker at public, unguessable URLs so Meta can fetch them. Only upload images intended to be publicly viewable. Removing an uploaded URL and saving settings, or disconnecting the account, deletes that Worker-hosted copy.
+The dashboard can upload up to 10 JPEGs (7 MiB per file) to the Instagram Worker; the image library supports up to 30 total image URLs. Uploaded files are served from the Worker at public, unguessable URLs so Meta can fetch them. Only upload images intended to be publicly viewable. Removing a saved URL deletes its Worker-hosted copy immediately, clears any scheduled post assignment, and persists the removal before the dashboard confirms success. Disconnecting the account also deletes uploaded and generated media.
 
-Each account can schedule up to 10 posts per local day at distinct 15-minute times. Automatic publishing is off until explicitly enabled. The Worker records each attempted time per local date to avoid duplicates and checks Meta's publishing limit before each post.
+Each account can configure up to 10 post slots per local day at distinct 15-minute times. Every slot stores its own image assignment, optional caption, and image-generation prompt; a blank caption is generated from the shared caption instructions when that post is published. FLUX.2 Klein 9B generates one fresh JPEG image per slot once per local day for each connected account when daily generation is enabled. The generated batch replaces the previous day's batch only after all images are successfully generated. Manual generation is available from the dashboard; generation failures are shown in the account status and do not publish an earlier image for that day.
+
+FLUX.2 Klein 9B requires multipart form input even for prompt-only generation. The Worker serializes the prompt and 1024×1024 dimensions as multipart data for the Workers AI binding.
+
+Workers AI's current published rate for FLUX.2 Klein 9B is approximately $0.015 per 1024×1024 image, or about $0.15 for 10 images per account per day; actual billed usage can vary. Monitor account usage in the Cloudflare Workers AI dashboard.
+
+Automatic Instagram publishing is off until explicitly enabled. When enabled, every scheduled slot publishes only its own assigned/generated image and its own caption at its configured local time. The Worker records attempted post IDs per local date to avoid duplicates and checks Meta's publishing limit before each post.
 
 ## One provider app for all repository sites
 
@@ -90,6 +96,6 @@ https://<account>.github.io/instagram-automation.html
 1. Select **Log in with Instagram** in Meta's official dialog and approve the requested permissions/assets. Unified Login requires the client to have a business portfolio and share the Instagram professional account with the app.
 2. Select JPEG files in the Image library or paste public HTTPS JPEG URLs. Save settings to keep your image list.
 3. Generate a caption preview, review/edit the caption, then confirm **Publish reviewed post now** for a one-time post.
-4. To schedule posts, add at least two image URLs, choose one or more distinct 15-minute times and an IANA time zone, enable the schedule, and save. The Worker rotates through the image list, attempts each scheduled time no more than once per local day, and supports up to 10 scheduled posts per day.
+4. Configure up to 10 post slots. Give each a distinct 15-minute time and its own image-generation prompt; optionally choose a library image and enter a caption. Daily FLUX generation is enabled by default for connected accounts and makes one image per slot each local day. Save the studio settings. To publish automatically, separately enable **Automatically publish at the scheduled times**. Each post slot is attempted no more than once per local day.
 
 AI caption generation receives the prompt and URL only; it does not inspect the image itself. A preview is never published. Automatic publishing remains off until explicitly enabled in the dashboard.
