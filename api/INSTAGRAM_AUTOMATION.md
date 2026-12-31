@@ -2,19 +2,21 @@
 
 The GitHub Pages site is static. OAuth, encrypted token storage, caption generation, photo publishing, and the daily scheduler run in a separate Cloudflare Worker. The Instagram Worker is independent from Reddit and uses its own app credentials, Durable Object, encryption key, and per-account settings.
 
-Publishing uses Meta's official Instagram API with Unified Login. The login dialog offers both Instagram and Facebook sign-in; `prompt=login` ensures users see both choices. It supports scheduled single-photo posts from public JPEG URLs; it does not automate the Instagram website or create accounts.
+Publishing uses Meta's official Instagram API with Unified Login. The login dialog offers both Instagram and Facebook sign-in; `prompt=login` ensures users see both choices. It supports scheduled single-photo posts and Reels from public media URLs; it does not automate the Instagram website or create accounts.
 
-The dashboard can upload up to 10 JPEGs (7 MiB per file) to the Instagram Worker; the image library supports up to 30 total image URLs. Uploaded files are served from the Worker at public, unguessable URLs so Meta can fetch them. Only upload images intended to be publicly viewable. Removing a saved URL deletes its Worker-hosted copy immediately, clears any scheduled post assignment, and persists the removal before the dashboard confirms success. Disconnecting the account also deletes uploaded and generated media.
+The dashboard can upload up to 10 media files per account; the library supports up to 30 total public URLs. JPEG uploads are limited to 7 MiB, and MP4/MOV uploads to 50 MiB. PNG and WebP photos are converted in the browser to JPEG; unsupported audio such as MP3 is rejected. Uploaded files are served from the Worker at public, unguessable URLs so Meta can fetch them. Video files are stored in 4 MiB chunks and support HTTP byte-range requests for media processing. Only upload media intended to be publicly viewable. Removing a saved URL deletes its Worker-hosted copy immediately, clears any scheduled post assignment, and persists the removal before the dashboard confirms success. Disconnecting the account also deletes uploaded and generated media.
 
-Each account can configure up to 10 post slots with a distinct time down to the minute. Every slot stores its own optional publication date, image assignment, caption, and image-generation prompt. A selected date makes that post a one-time publication; leaving the date blank repeats it daily. A blank caption is generated from the shared caption instructions when that post is published. The Worker checks schedules every minute.
+Each account can configure up to 10 post slots with a distinct time down to the minute. Every slot stores its own optional publication date, photo or Reel assignment, title, description, hashtags, alternative text (photo only), caption, image-generation prompt, and optional post-publish boost reminder. A selected date makes that post a one-time publication; leaving the date blank repeats it daily. If the caption is blank, the Worker composes one from title, description, and hashtags; if those are also blank it may ask Workers AI for a caption. A manual photo or video with its own caption/details can publish without image-generation quota. The Worker checks schedules every minute.
 
-FLUX.2 Klein 9B generates a fresh JPEG for each daily slot and each date-specific slot due that day when daily generation is enabled. Future-dated posts do not consume image-generation calls until their selected date. The generated batch replaces the previous batch only after all due images are generated successfully. Manual generation is available from the dashboard; failures are shown in the account status and do not publish an earlier image for that day.
+FLUX.2 Klein 9B generates a fresh JPEG only for photo slots without manually assigned media: daily slots and date-specific slots due that day when daily generation is enabled. Future-dated posts do not consume image-generation calls until their selected date. The generated batch replaces the previous batch only after all due images are generated successfully. Manual generation is available from the dashboard; failures are shown in the account status. A failed AI image generation does not block a separate due manual photo or video post.
 
 FLUX.2 Klein 9B requires multipart form input even for prompt-only generation. The Worker serializes the prompt and 1024×1024 dimensions as multipart data for the Workers AI binding.
 
 Cloudflare Workers AI has a shared free daily allocation of 10,000 neurons. If the allocation is exhausted, image generation and caption previews return an actionable HTTP 429 and resume after the quota resets. The Worker does not enable paid usage automatically. If paid usage is separately enabled in Cloudflare, the published FLUX.2 Klein 9B rate is approximately $0.015 per 1024×1024 image; actual billed usage can vary. Monitor account usage in the Cloudflare Workers AI dashboard.
 
-Automatic Instagram publishing is off until explicitly enabled. When enabled, every scheduled slot publishes only its own assigned/generated image and its own caption at its configured local time. The Worker records attempted post IDs per local date to avoid duplicates and checks Meta's publishing limit before each post.
+Automatic Instagram publishing is off until explicitly enabled. When enabled, every scheduled slot publishes only its own assigned/generated media and caption at its configured local time. Reels use Meta's `REELS` media container with `video_url`; photos use JPEG `image_url` and can include `alt_text`. The Worker records attempted post IDs per local date to avoid duplicates and checks Meta's publishing limit before each post.
+
+The optional **Remind me to review boosting after publish** setting only links to Meta Business Suite after successful publication. It does not create an ad, call the Ads API, or spend money. Any actual promotion is a separate action that may require an ad budget.
 
 ## One provider app for all repository sites
 
@@ -32,8 +34,8 @@ Creating a separate Worker, callback URL, and Meta app for every GitHub reposito
 - The Instagram account must be a **Professional** account: Business or Creator. A personal account cannot publish through this API until it is converted.
 - The app must use **Instagram API with Unified Login** and request `instagram_basic` and `instagram_content_publish`.
 - Unified Login can use Instagram or Facebook credentials and does not require the Instagram professional account to be linked to a Facebook Page. The client's business portfolio is required.
-- Instagram must be able to fetch the image URL without signing in. The publishing API supports JPEG for image posts.
-- The dashboard accepts JPEG uploads up to 7 MiB each and hosts them in the SQLite-backed Instagram Durable Object; uploaded URLs are public to anyone who has the unguessable URL.
+- Instagram must be able to fetch each media URL without signing in. Still-image posts require JPEG; Reels accept video URLs subject to Meta's format, duration, size, and aspect-ratio rules.
+- The dashboard accepts JPEG (7 MiB), MP4, and MOV (50 MiB) uploads and hosts them in the SQLite-backed Instagram Durable Object; PNG/WebP are converted to JPEG. Uploaded URLs are public to anyone who has the unguessable URL.
 - In Development mode, each Instagram account must have a role/tester access in the Meta app. General access may require Meta App Review and Advanced Access.
 - Every visitor authorizes their own Instagram account. Settings and encrypted tokens are isolated per Instagram user ID.
 - The public More Links badge shows the connected username and profile photo only on the site that started that account's OAuth flow. It never exposes access tokens or publishing settings.
@@ -96,8 +98,9 @@ https://<account>.github.io/instagram-automation.html
 ## 4. Connect and use the dashboard
 
 1. Select **Log in with Instagram** in Meta's official dialog and approve the requested permissions/assets. Unified Login requires the client to have a business portfolio and share the Instagram professional account with the app.
-2. Select JPEG files in the Image library or paste public HTTPS JPEG URLs. Save settings to keep your image list.
+2. Select JPEG/PNG/WebP photos or MP4/MOV videos in the Media library, or paste public HTTPS URLs. PNG/WebP are converted to JPEG. Save settings to keep your media list.
 3. Generate a caption preview, review/edit the caption, then confirm **Publish reviewed post now** for a one-time post.
-4. Configure up to 10 post slots. Give each a distinct time (hours, minutes `00`–`59`, and AM/PM) and image-generation prompt. Choose a date to publish that post once, or leave the date blank to repeat daily. Optionally choose a library image and enter a caption. Save the studio settings. To publish automatically, separately enable **Automatically publish at the scheduled times**. Each slot is attempted no more than once on its scheduled date.
+4. Configure up to 10 post slots. Give each a distinct time (hours, minutes `00`–`59`, and AM/PM). Choose a date to publish that post once, or leave the date blank to repeat daily. Assign a photo or Reel, add per-post title/description/hashtags/caption and photo alt text, or leave the photo unassigned for daily FLUX generation. Save the studio settings. To publish automatically, separately enable **Automatically publish at the scheduled times**. Each slot is attempted no more than once on its scheduled date.
+5. To review promotion after a post publishes, opt in to its boost reminder. The dashboard links to Meta Business Suite; it does not create or pay for an ad.
 
 AI caption generation receives the prompt and URL only; it does not inspect the image itself. A preview is never published. Automatic publishing remains off until explicitly enabled in the dashboard.

@@ -200,7 +200,9 @@ test('OAuth stores and returns to the allowlisted site that started the connecti
   assert.equal((await ctx.storage.get(`oauth-state:${state}`)).returnOrigin, secondaryOrigin);
 
   const callback = await new InstagramAutomationStore(ctx, env).fetch(
-    new Request(`https://instagram-automation-store/oauth/callback?state=${state}&error=access_denied`),
+    new Request(
+      `https://instagram-automation-store/oauth/callback?state=${state}&error=access_denied`,
+    ),
   );
   const destination = new URL(callback.headers.get('Location'));
   assert.equal(destination.origin, secondaryOrigin);
@@ -224,7 +226,9 @@ test('OAuth preserves the project-site path for a shared Pages origin', async ()
   assert.equal((await ctx.storage.get(`oauth-state:${state}`)).returnPath, returnPath);
 
   const callback = await new InstagramAutomationStore(ctx, env).fetch(
-    new Request(`https://instagram-automation-store/oauth/callback?state=${state}&error=access_denied`),
+    new Request(
+      `https://instagram-automation-store/oauth/callback?state=${state}&error=access_denied`,
+    ),
   );
   const destination = new URL(callback.headers.get('Location'));
   assert.equal(destination.origin, secondaryOrigin);
@@ -273,11 +277,13 @@ test('Unified Login stores isolated sessions and settings for each Instagram acc
     if (url.pathname === '/v27.0/me/assigned_instagram_accounts') {
       const firstAccount = init.headers.Authorization === 'Bearer business-token-one';
       return Response.json({
-        data: [{
-          id: firstAccount ? '42' : '84',
-          username: firstAccount ? 'instagram-owner-one' : 'instagram-owner-two',
-          profile_picture_url: `https://cdn.instagram.example/${firstAccount ? 'one' : 'two'}.jpg`,
-        }],
+        data: [
+          {
+            id: firstAccount ? '42' : '84',
+            username: firstAccount ? 'instagram-owner-one' : 'instagram-owner-two',
+            profile_picture_url: `https://cdn.instagram.example/${firstAccount ? 'one' : 'two'}.jpg`,
+          },
+        ],
       });
     }
     throw new Error(`Unexpected mocked Instagram endpoint: ${url}`);
@@ -295,10 +301,12 @@ test('Unified Login stores isolated sessions and settings for each Instagram acc
         'https://instagram-automation-store/oauth/callback?state=account-two-state&code=oauth-code-two',
       ),
     );
-    const firstToken = new URLSearchParams(new URL(firstCallback.headers.get('Location')).hash.slice(1))
-      .get('instagram-session');
-    const secondToken = new URLSearchParams(new URL(secondCallback.headers.get('Location')).hash.slice(1))
-      .get('instagram-session');
+    const firstToken = new URLSearchParams(
+      new URL(firstCallback.headers.get('Location')).hash.slice(1),
+    ).get('instagram-session');
+    const secondToken = new URLSearchParams(
+      new URL(secondCallback.headers.get('Location')).hash.slice(1),
+    ).get('instagram-session');
     assert.ok(firstToken);
     assert.ok(secondToken);
     assert.equal(tokenExchangeRequests.length, 2);
@@ -337,8 +345,13 @@ test('Unified Login stores isolated sessions and settings for each Instagram acc
     );
     assert.equal((await firstSettings.json()).username, 'instagram-owner-one');
     assert.equal((await secondSettings.json()).username, 'instagram-owner-two');
-    assert.equal(await store.readSettings('42').then((settings) => settings.authProvider), 'unified_login');
-    assert.ok(await store.readSettings('42').then((settings) => settings.tokenExpiresAt > Date.now()));
+    assert.equal(
+      await store.readSettings('42').then((settings) => settings.authProvider),
+      'unified_login',
+    );
+    assert.ok(
+      await store.readSettings('42').then((settings) => settings.tokenExpiresAt > Date.now()),
+    );
 
     const firstPublicStatus = await worker.fetch(
       apiRequest('/api/instagram/public-status', {
@@ -440,7 +453,10 @@ test('OAuth token failures log Meta error identifiers without credentials or mes
         },
       ],
     ]);
-    assert.doesNotMatch(JSON.stringify(logs), /private-auth-code|test-meta-app-secret|Sensitive details/);
+    assert.doesNotMatch(
+      JSON.stringify(logs),
+      /private-auth-code|test-meta-app-secret|Sensitive details/,
+    );
   } finally {
     globalThis.fetch = originalFetch;
     console.error = originalConsoleError;
@@ -489,7 +505,7 @@ test('settings endpoints require a session and manual post schedules require an 
     env,
   );
   assert.equal(missingPostImage.status, 400);
-  assert.match((await missingPostImage.json()).error, /Assign a different public image/);
+  assert.match((await missingPostImage.json()).error, /Assign different media/);
 
   const unsafeImage = await worker.fetch(
     apiRequest('/api/instagram/settings', {
@@ -648,8 +664,12 @@ test('settings save ten distinct scheduled posts with individual images and capt
     time: `${String(index + 9).padStart(2, '0')}:00`,
     date: index === 0 ? '2099-01-15' : null,
     imageUrl: `https://images.example/post-${index + 1}.jpg`,
-    caption: `Caption ${index + 1}`,
-    imagePrompt: `Image instructions ${index + 1}`,
+    title: 'T'.repeat(150),
+    description: 'D'.repeat(1600),
+    hashtags: 'H'.repeat(600),
+    altText: 'A'.repeat(1000),
+    caption: 'C'.repeat(2200),
+    imagePrompt: 'I'.repeat(2048),
   }));
   const response = await worker.fetch(
     apiRequest('/api/instagram/settings', {
@@ -674,10 +694,50 @@ test('settings save ten distinct scheduled posts with individual images and capt
     saved.schedulePosts.map(({ caption }) => caption),
     schedulePosts.map(({ caption }) => caption),
   );
+  assert.equal(saved.schedulePosts[0].title, schedulePosts[0].title);
+  assert.equal(saved.schedulePosts[0].description, schedulePosts[0].description);
+  assert.equal(saved.schedulePosts[0].hashtags, schedulePosts[0].hashtags);
+  assert.equal(saved.schedulePosts[0].altText, schedulePosts[0].altText);
   assert.equal(saved.schedulePosts[0].date, '2099-01-15');
   assert.ok(saved.schedulePosts.slice(1).every(({ date }) => date === null));
   const persisted = await worker.fetch(apiRequest('/api/instagram/status'), env);
   assert.deepEqual((await persisted.json()).schedulePosts, saved.schedulePosts);
+});
+
+test('settings reject composed post details that exceed Instagram caption limits', async () => {
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: ['https://images.example/post.jpg'],
+        prompt: 'Write a useful caption.',
+        enabled: false,
+        dailyImageGeneration: false,
+        schedulePosts: [
+          {
+            id: 'long-caption',
+            time: '09:00',
+            imageUrl: 'https://images.example/post.jpg',
+            title: 'T'.repeat(150),
+            description: 'D'.repeat(1600),
+            hashtags: 'H'.repeat(600),
+            caption: '',
+            imagePrompt: 'A photo.',
+          },
+        ],
+      },
+    }),
+    env,
+  );
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /Caption must contain 1 to 2200 characters/);
 });
 
 test('removing an image immediately persists its removal and clears its assigned post', async () => {
@@ -760,9 +820,7 @@ test('daily image generation creates one FLUX.2 Klein 9B JPEG per post once per 
   assert.ok(
     imageCalls.every(
       ({ model, width, height }) =>
-        model === '@cf/black-forest-labs/flux-2-klein-9b' &&
-        width === '1024' &&
-        height === '1024',
+        model === '@cf/black-forest-labs/flux-2-klein-9b' && width === '1024' && height === '1024',
     ),
   );
   assert.equal(settings.generatedImages.length, 10);
@@ -771,22 +829,12 @@ test('daily image generation creates one FLUX.2 Klein 9B JPEG per post once per 
   assert.ok(settings.schedulePosts.every(({ imageUrl }) => imageUrl));
   assert.equal(settings.generationStatus, 'generated');
 
-  const generatedResponse = await worker.fetch(
-    new Request(settings.generatedImages[0].url),
-    env,
-  );
+  const generatedResponse = await worker.fetch(new Request(settings.generatedImages[0].url), env);
   assert.equal(generatedResponse.status, 200);
   assert.equal(generatedResponse.headers.get('Content-Type'), 'image/jpeg');
-  assert.deepEqual(
-    new Uint8Array(await generatedResponse.arrayBuffer()),
-    generatedBytes,
-  );
+  assert.deepEqual(new Uint8Array(await generatedResponse.arrayBuffer()), generatedBytes);
 
-  const sameDay = await store.generateDailyImages(
-    '42',
-    await store.readSettings('42'),
-    new Date(),
-  );
+  const sameDay = await store.generateDailyImages('42', await store.readSettings('42'), new Date());
   assert.equal(sameDay.lastGenerationDate, settings.lastGenerationDate);
   assert.equal(imageCalls.length, 10);
 });
@@ -924,8 +972,14 @@ test('JPEG uploads require an Instagram session and are served from unguessable 
     );
 
   assert.equal((await upload(null, 'image/jpeg', Uint8Array.from([0xff, 0xd8, 0xff]))).status, 401);
-  assert.equal((await upload(ownerSessionToken, 'image/png', Uint8Array.from([0xff, 0xd8, 0xff]))).status, 415);
-  assert.equal((await upload(ownerSessionToken, 'image/jpeg', Uint8Array.from([0x00, 0x01, 0x02]))).status, 400);
+  assert.equal(
+    (await upload(ownerSessionToken, 'image/png', Uint8Array.from([0xff, 0xd8, 0xff]))).status,
+    415,
+  );
+  assert.equal(
+    (await upload(ownerSessionToken, 'image/jpeg', Uint8Array.from([0x00, 0x01, 0x02]))).status,
+    400,
+  );
 
   const uploaded = await upload(
     ownerSessionToken,
@@ -960,6 +1014,67 @@ test('JPEG uploads require an Instagram session and are served from unguessable 
   assert.equal(settings.status, 200);
   assert.equal((await settings.json()).uploadedMediaCount, 0);
   assert.equal((await worker.fetch(new Request(imageUrl), env)).status, 404);
+});
+
+test('MP4 uploads are chunked, support byte ranges, and delete every stored chunk', async () => {
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const videoBytes = new Uint8Array(4 * 1024 * 1024 + 24);
+  videoBytes.set([0, 0, 0, 24], 0);
+  videoBytes.set(new TextEncoder().encode('ftypisom'), 4);
+  for (let index = 12; index < videoBytes.length; index += 1) {
+    videoBytes[index] = index % 251;
+  }
+
+  const uploaded = await worker.fetch(
+    new Request('https://worker.example/api/instagram/media', {
+      method: 'POST',
+      headers: {
+        Origin: origin,
+        Authorization: `Bearer ${ownerSessionToken}`,
+        'Content-Type': 'video/mp4',
+      },
+      body: videoBytes,
+    }),
+    env,
+  );
+  assert.equal(uploaded.status, 201);
+  const { mediaUrl, mediaType, mimeType } = await uploaded.json();
+  assert.equal(mediaType, 'REELS');
+  assert.equal(mimeType, 'video/mp4');
+  assert.match(mediaUrl, /^https:\/\/worker\.example\/media\/42\/[A-Za-z0-9_-]+\.mp4$/);
+
+  const rangeStart = 4 * 1024 * 1024 - 8;
+  const rangeEnd = rangeStart + 24;
+  const range = await worker.fetch(
+    new Request(mediaUrl, { headers: { Range: `bytes=${rangeStart}-${rangeEnd}` } }),
+    env,
+  );
+  assert.equal(range.status, 206);
+  assert.equal(
+    range.headers.get('Content-Range'),
+    `bytes ${rangeStart}-${rangeEnd}/${videoBytes.length}`,
+  );
+  assert.equal(range.headers.get('Content-Type'), 'video/mp4');
+  assert.deepEqual(
+    new Uint8Array(await range.arrayBuffer()),
+    videoBytes.subarray(rangeStart, rangeEnd + 1),
+  );
+
+  const removed = await worker.fetch(
+    apiRequest('/api/instagram/media', {
+      method: 'DELETE',
+      body: { mediaUrl },
+    }),
+    env,
+  );
+  assert.equal(removed.status, 200);
+  assert.equal((await worker.fetch(new Request(mediaUrl), env)).status, 404);
 });
 
 test('image uploads are capped at ten per connected Instagram account', async () => {
@@ -1130,7 +1245,10 @@ test('daily scheduler publishes each of ten assigned images and captions once at
       await store.runScheduledForAccount('42', await store.readSettings('42'), scheduledAt);
     }
     assert.equal(publishedImages.length, 10);
-    assert.deepEqual(publishedImages, schedulePosts.map(({ imageUrl }) => imageUrl));
+    assert.deepEqual(
+      publishedImages,
+      schedulePosts.map(({ imageUrl }) => imageUrl),
+    );
     assert.deepEqual(
       publishedCaptions,
       schedulePosts.map(({ caption }) => caption),
@@ -1145,6 +1263,116 @@ test('daily scheduler publishes each of ten assigned images and captions once at
   }
 });
 
+test('scheduler publishes manual photos and Reels without requiring daily image generation', async () => {
+  const { env, ctx } = createEnvironment({
+    AI: {
+      run: async () => {
+        throw new Error('4006: used up your daily free allocation');
+      },
+    },
+  });
+  const iv = Buffer.alloc(12, 8);
+  const cipher = createCipheriv('aes-256-gcm', Buffer.alloc(32, 9), iv);
+  const encryptedToken = Buffer.concat([
+    cipher.update('scheduled-token'),
+    cipher.final(),
+    cipher.getAuthTag(),
+  ]);
+  const store = new InstagramAutomationStore(ctx, env);
+  const settings = {
+    ...(await store.readSettings('42')),
+    connected: true,
+    instagramUserId: '42',
+    authProvider: 'unified_login',
+    accessTokenEncrypted: `${iv.toString('base64')}.${encryptedToken.toString('base64')}`,
+    tokenExpiresAt: Date.now() + 60_000,
+    enabled: true,
+    dailyImageGeneration: true,
+    timeZone: 'UTC',
+    schedulePosts: [
+      {
+        id: 'manual-photo',
+        time: '09:00',
+        mediaUrl: 'https://media.example/manual.jpg',
+        mediaType: 'IMAGE',
+        altText: 'A blue device on a desk.',
+        boostAfterPublish: true,
+        caption: 'A manually prepared photo.',
+        imagePrompt: 'A photo.',
+      },
+      {
+        id: 'manual-reel',
+        time: '10:00',
+        mediaUrl: 'https://worker.example/media/42/reel.mp4',
+        mediaType: 'REELS',
+        title: 'A useful reel.',
+        description: 'Posted without paid AI usage.',
+        caption: '',
+        imagePrompt: '',
+        boostAfterPublish: true,
+      },
+    ],
+  };
+  await store.saveSettings('42', settings);
+  const originalFetch = globalThis.fetch;
+  const publishedRequests = [];
+  let mediaNumber = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/content_publishing_limit'))
+      return Response.json({ data: [{ quota_usage: 0 }] });
+    if (url.pathname.endsWith('/media') && init.method === 'POST') {
+      publishedRequests.push(new URLSearchParams(String(init.body)));
+      mediaNumber += 1;
+      return Response.json({ id: `manual-container-${mediaNumber}` });
+    }
+    if (url.pathname.includes('/manual-container-'))
+      return Response.json({ status_code: 'FINISHED' });
+    if (url.pathname.endsWith('/media_publish'))
+      return Response.json({ id: `manual-media-${mediaNumber}` });
+    throw new Error(`Unexpected mocked Instagram endpoint: ${url}`);
+  };
+
+  try {
+    await store.runScheduledForAccount(
+      '42',
+      await store.readSettings('42'),
+      new Date('2026-01-01T09:00:00.000Z'),
+    );
+    await store.runScheduledForAccount(
+      '42',
+      await store.readSettings('42'),
+      new Date('2026-01-01T10:00:00.000Z'),
+    );
+    const published = await store.readSettings('42');
+    assert.equal(publishedRequests.length, 2);
+    assert.equal(publishedRequests[0].get('image_url'), 'https://media.example/manual.jpg');
+    assert.equal(publishedRequests[0].get('caption'), 'A manually prepared photo.');
+    assert.equal(publishedRequests[0].get('alt_text'), 'A blue device on a desk.');
+    assert.equal(publishedRequests[0].has('video_url'), false);
+    assert.equal(publishedRequests[1].get('media_type'), 'REELS');
+    assert.equal(publishedRequests[1].get('video_url'), 'https://worker.example/media/42/reel.mp4');
+    assert.equal(
+      publishedRequests[1].get('caption'),
+      'A useful reel.\n\nPosted without paid AI usage.',
+    );
+    assert.equal(publishedRequests[1].get('share_to_feed'), 'true');
+    assert.equal(publishedRequests[1].has('image_url'), false);
+    assert.equal(publishedRequests[1].has('alt_text'), false);
+    assert.equal(published.generationStatus, 'not_generated');
+    assert.equal(published.lastStatus, 'published');
+    assert.equal(published.boostReminder.postId, 'manual-reel');
+    assert.deepEqual(
+      published.boostReminders.map(({ postId }) => postId),
+      ['manual-photo', 'manual-reel'],
+    );
+    assert.equal(published.boostReminder.url, 'https://business.facebook.com/latest/');
+    assert.match(published.lastMessage, /no ad or spend was created/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('manual publishing uses the Unified Login token and does not expose it in status', async () => {
   const { env, ctx } = createEnvironment();
   await oauthState(ctx);
@@ -1154,8 +1382,7 @@ test('manual publishing uses the Unified Login token and does not expose it in s
     const url = new URL(String(input));
     if (url.pathname === '/v27.0/oauth/access_token')
       return Response.json({ access_token: 'business-token', expires_in: 5_184_000 });
-    if (url.pathname === '/v27.0/me')
-      return Response.json({ client_business_id: 'business-42' });
+    if (url.pathname === '/v27.0/me') return Response.json({ client_business_id: 'business-42' });
     if (url.pathname === '/v27.0/me/assigned_instagram_accounts')
       return Response.json({ data: [{ id: '42', username: 'instagram-owner' }] });
 

@@ -65,6 +65,7 @@
 .instagram-post-card .instagram-field textarea { min-height: 4rem; }
 .instagram-generated-preview { display: inline-flex; align-items: center; gap: 0.5rem; color: #ff8bb2; font-size: 0.72rem; text-decoration: none; }
 .instagram-generated-preview img { width: 4rem; height: 4rem; border: 1px solid var(--border); border-radius: 0.5rem; object-fit: cover; }
+.instagram-post-card video.instagram-generated-preview { display: block; width: min(100%, 32rem); max-height: 22rem; border: 1px solid var(--border); border-radius: 0.6rem; background: #080a10; }
 .instagram-schedule-help { color: var(--muted); font-size: 0.7rem; line-height: 1.5; }
 .instagram-step-label { display: block; margin-bottom: 0.25rem; color: #ff9ab9; font-size: 0.6rem; font-weight: 850; letter-spacing: 0.14em; }
 .instagram-field input[type="date"] { color-scheme: dark; font-weight: 800; font-variant-numeric: tabular-nums; backdrop-filter: blur(16px); }
@@ -89,12 +90,14 @@
 .instagram-image-preview a { display: flex; min-height: 180px; align-items: center; justify-content: center; gap: 0.55rem; padding: 1rem; color: #ff8bb2; font-size: 0.8rem; text-align: center; text-decoration: none; }
 .instagram-image-preview a:hover { background: rgba(218, 71, 132, 0.08); }
 .instagram-image-preview p { margin: 0; padding: 1rem; color: var(--muted); font-size: 0.76rem; line-height: 1.5; text-align: center; }
+.instagram-image-preview video { display: block; width: 100%; max-height: 24rem; object-fit: contain; background: #080a10; }
 .instagram-preview .instagram-field textarea { min-height: 180px; }
 .instagram-status-panel > p { color: var(--muted); font-size: 0.8rem; }
 .instagram-status-details { margin-top: 0.75rem; }
 .instagram-status-details p { margin: 0.35rem 0; color: var(--muted); font-size: 0.78rem; }
 .instagram-status-details strong { color: var(--text); }
 .instagram-status-details a { display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.35rem; color: #ff8bb2; font-size: 0.78rem; }
+.instagram-boost-reminder { padding: 0.75rem; border: 1px solid rgba(255, 186, 98, 0.3); border-radius: 0.65rem; background: rgba(116, 73, 24, 0.14); line-height: 1.55; }
 .instagram-notice, .instagram-alert { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.8rem 0; padding: 0.8rem 0.9rem; border: 1px solid rgba(98, 201, 145, 0.3); border-radius: 0.7rem; background: rgba(34, 139, 94, 0.12); color: var(--text); font-size: 0.8rem; line-height: 1.55; }
 .instagram-alert { border-color: rgba(240, 127, 127, 0.35); background: rgba(149, 49, 49, 0.14); overflow-wrap: anywhere; }
 .instagram-legal-note { max-width: 900px; margin: 1.25rem auto 1rem; color: var(--muted); font-size: 0.7rem; line-height: 1.6; text-align: center; }
