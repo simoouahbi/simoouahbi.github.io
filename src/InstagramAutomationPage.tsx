@@ -44,6 +44,7 @@ type Settings = {
 type ScheduledPost = {
   id: string;
   time: string;
+  date: string | null;
   imageUrl: string;
   caption: string;
   imagePrompt: string;
@@ -56,6 +57,7 @@ const API_URL =
   import.meta.env.VITE_INSTAGRAM_WORKER_URL?.trim().replace(/\/+$/, '') ||
   'https://eco-instagram-automation.simoouahbi-483.workers.dev';
 const SESSION_STORAGE = 'eco-instagram-session-v1';
+const MAX_IMAGE_UPLOADS = 10;
 
 function publicImageHref(value: string): string | null {
   try {
@@ -99,6 +101,7 @@ const createDefaultSchedulePosts = (): ScheduledPost[] =>
   DEFAULT_POST_TIMES.map((time, index) => ({
     id: `post-${index + 1}`,
     time,
+    date: null,
     imageUrl: '',
     caption: '',
     imagePrompt: DEFAULT_IMAGE_PROMPTS[index],
@@ -124,6 +127,153 @@ const EMPTY_SETTINGS: Settings = {
   lastMessage: null,
   lastMediaId: null,
 };
+
+type ScheduleTimePickerProps = {
+  value: string;
+  postNumber: number;
+  disabled: boolean;
+  onChange: (value: string) => void;
+};
+
+function scheduleTimeParts(value: string) {
+  const [hours, minutes] = value.split(':').map(Number);
+  return {
+    hour: hours % 12 || 12,
+    minute: minutes,
+    period: hours >= 12 ? ('PM' as const) : ('AM' as const),
+  };
+}
+
+function formatScheduleTime(value: string) {
+  const parts = scheduleTimeParts(value);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')} ${parts.period}`;
+}
+
+function scheduleTimeValue(hour: number, minute: number, period: 'AM' | 'PM') {
+  const hours = (hour % 12) + (period === 'PM' ? 12 : 0);
+  return `${String(hours).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function ScheduleTimePicker({
+  value,
+  postNumber,
+  disabled,
+  onChange,
+}: ScheduleTimePickerProps) {
+  const [open, setOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const parts = scheduleTimeParts(value);
+  const displayValue = formatScheduleTime(value);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !pickerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  const updateTime = (
+    hour = parts.hour,
+    minute = parts.minute,
+    period: 'AM' | 'PM' = parts.period,
+  ) => onChange(scheduleTimeValue(hour, minute, period));
+
+  return (
+    <div className="instagram-time-picker" ref={pickerRef}>
+      <button
+        className="instagram-time-trigger"
+        type="button"
+        aria-label={`Publish time for post ${postNumber}: ${displayValue}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        disabled={disabled}
+      >
+        <strong>{displayValue}</strong>
+        <span>Choose hour, minute, and period</span>
+      </button>
+      {open && (
+        <div
+          className="instagram-time-popover"
+          role="dialog"
+          aria-label={`Choose publish time for post ${postNumber}`}
+        >
+          <div className="instagram-time-columns">
+            <div className="instagram-time-column" data-kind="hour" role="group" aria-label="Hour">
+              <span>HOUR</span>
+              <div className="instagram-time-options">
+                {Array.from({ length: 12 }, (_, index) => index + 1).map((hour) => (
+                  <button
+                    type="button"
+                    key={hour}
+                    aria-pressed={parts.hour === hour}
+                    onClick={() => updateTime(hour)}
+                  >
+                    {String(hour).padStart(2, '0')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div
+              className="instagram-time-column"
+              data-kind="minute"
+              role="group"
+              aria-label="Minute"
+            >
+              <span>MINUTE · 00–59</span>
+              <div className="instagram-time-options">
+                {Array.from({ length: 60 }, (_, minute) => minute).map((minute) => (
+                  <button
+                    type="button"
+                    key={minute}
+                    aria-pressed={parts.minute === minute}
+                    onClick={() => updateTime(parts.hour, minute)}
+                  >
+                    {String(minute).padStart(2, '0')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div
+              className="instagram-time-column"
+              data-kind="period"
+              role="group"
+              aria-label="AM or PM"
+            >
+              <span>PERIOD</span>
+              <div className="instagram-time-options">
+                {(['AM', 'PM'] as const).map((period) => (
+                  <button
+                    type="button"
+                    key={period}
+                    aria-pressed={parts.period === period}
+                    onClick={() => updateTime(parts.hour, parts.minute, period)}
+                  >
+                    {period}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button className="instagram-time-done" type="button" onClick={() => setOpen(false)}>
+            Done
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 async function apiRequest<T>(
   path: string,
@@ -271,7 +421,7 @@ export default function InstagramAutomationPage() {
       );
       setNotice(
         saved.enabled
-          ? `Instagram publishing is enabled for ${saved.scheduleTimes.length} time${saved.scheduleTimes.length === 1 ? '' : 's'} each day.`
+          ? `Instagram publishing is enabled for ${saved.schedulePosts.length} scheduled post slot${saved.schedulePosts.length === 1 ? '' : 's'}.`
           : 'Settings saved. Scheduled publishing remains paused.',
       );
     } catch (requestError) {
@@ -287,6 +437,14 @@ export default function InstagramAutomationPage() {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (!files.length) return;
+
+    const remainingUploads = Math.max(0, MAX_IMAGE_UPLOADS - settings.uploadedMediaCount);
+    if (files.length > remainingUploads) {
+      setError(
+        `You can upload ${remainingUploads} more JPEG image${remainingUploads === 1 ? '' : 's'}. Remove a hosted upload before selecting this batch.`,
+      );
+      return;
+    }
 
     const currentUrls = imageUrlsText
       .split(/\r?\n/)
@@ -383,7 +541,7 @@ export default function InstagramAutomationPage() {
     if (settings.schedulePosts.length >= 10) return;
     const usedTimes = new Set(settings.schedulePosts.map(({ time }) => time));
     let nextTime = '';
-    for (let offset = 0; offset < 24 * 60; offset += 15) {
+    for (let offset = 0; offset < 24 * 60; offset += 1) {
       const minutes = (12 * 60 + offset) % (24 * 60);
       const candidate = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
       if (!usedTimes.has(candidate)) {
@@ -398,6 +556,7 @@ export default function InstagramAutomationPage() {
       {
         id: `post-${crypto.randomUUID()}`,
         time: nextTime,
+        date: null,
         imageUrl: '',
         caption: '',
         imagePrompt: DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
@@ -583,6 +742,9 @@ export default function InstagramAutomationPage() {
     .split(/\r?\n/)
     .map((value) => value.trim())
     .filter(Boolean);
+  const scheduleSummary = settings.schedulePosts
+    .map(({ date, time }) => `${date ?? 'Daily'} ${formatScheduleTime(time)}`)
+    .join(', ');
 
   return (
     <main id="main" className="page-main instagram-automation-page social-agent-page" tabIndex={-1}>
@@ -644,7 +806,7 @@ export default function InstagramAutomationPage() {
           <strong>{settings.enabled ? 'Enabled' : 'Paused'}</strong>
           <small>
             {settings.enabled
-              ? `${settings.scheduleTimes.join(', ')} · ${settings.timeZone}`
+              ? `${scheduleSummary} · ${settings.timeZone}`
               : 'Preview and publish manually, or enable a schedule'}
           </small>
         </article>
@@ -662,6 +824,7 @@ export default function InstagramAutomationPage() {
               <Instagram size={18} />
             </div>
             <div>
+              <span className="instagram-step-label">STEP 01 · CONNECT</span>
               <h2>Account connection</h2>
               <p>Authorize only the Instagram permissions needed to publish photos.</p>
             </div>
@@ -707,6 +870,7 @@ export default function InstagramAutomationPage() {
               <Image size={18} />
             </div>
             <div>
+              <span className="instagram-step-label">STEP 02 · IMAGES</span>
               <h2>Image library</h2>
               <p>Upload up to 10 JPEGs and add up to 30 images to your library.</p>
             </div>
@@ -720,14 +884,14 @@ export default function InstagramAutomationPage() {
                 !canManage ||
                 busy ||
                 imageUrlEntries.length >= 30 ||
-                settings.uploadedMediaCount >= 10
+                settings.uploadedMediaCount >= MAX_IMAGE_UPLOADS
               }
             >
               {busy ? <LoaderCircle className="spin" size={16} /> : <ImagePlus size={16} />}
               Select JPEG images
             </button>
             <span className="instagram-image-count">
-              {imageUrlEntries.length}/30 images · {settings.uploadedMediaCount}/10 uploads
+              {imageUrlEntries.length}/30 images · {settings.uploadedMediaCount}/{MAX_IMAGE_UPLOADS} uploads
             </span>
             <input
               ref={imageFileInput}
@@ -824,7 +988,8 @@ export default function InstagramAutomationPage() {
             <Sparkles size={18} />
           </div>
           <div>
-            <h2>Daily post studio</h2>
+            <span className="instagram-step-label">STEP 03 · SCHEDULE</span>
+            <h2>Post schedule &amp; generation</h2>
             <p>Give each post its own image, caption, and time. Automatic Instagram publishing stays off until enabled.</p>
           </div>
         </div>
@@ -855,9 +1020,9 @@ export default function InstagramAutomationPage() {
             <span>
               <strong>Generate fresh daily images with FLUX.2 Klein 9B</strong>
               <small>
-                Generates one new image per post slot each day for this connected account. Current
-                Cloudflare list pricing is about $0.015 per 1024×1024 image (about $0.15 for 10);
-                actual usage may vary.
+                Uses the Cloudflare account’s shared free AI quota (10,000 neurons per day).
+                Quota exhaustion pauses image and caption generation until reset; this dashboard
+                will not enable paid usage. After upgrading, image pricing is about $0.015 each.
               </small>
             </span>
           </label>
@@ -869,7 +1034,7 @@ export default function InstagramAutomationPage() {
               disabled={!canManage || busy || !settings.connected || !settings.dailyImageGeneration}
             >
               {busy ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />}
-              Generate today’s images now
+              Generate due post images now
             </button>
             <span className="instagram-image-count">
               {settings.generationStatus.replaceAll('_', ' ')}
@@ -891,10 +1056,9 @@ export default function InstagramAutomationPage() {
               <small>Use an IANA zone, for example Africa/Casablanca.</small>
             </label>
             <label className="instagram-field">
-              <span>Number of daily posts · {settings.schedulePosts.length}/10</span>
+              <span>Post slots · {settings.schedulePosts.length}/10</span>
               <small>
-                Each post has its own image and time. Daily generation creates one FLUX image for
-                each row.
+                Every post has its own date, time, image, caption, and image prompt.
               </small>
             </label>
           </div>
@@ -916,17 +1080,29 @@ export default function InstagramAutomationPage() {
                       <Trash2 size={15} />
                     </button>
                   </div>
-                  <label className="instagram-field">
+                  <div className="instagram-field">
                     <span>Publish time</span>
-                    <input
-                      type="time"
-                      step={900}
+                    <ScheduleTimePicker
                       value={post.time}
+                      postNumber={index + 1}
+                      disabled={!canManage}
+                      onChange={(time) => updateScheduledPost(index, { time })}
+                    />
+                  </div>
+                  <label className="instagram-field">
+                    <span>Publish date</span>
+                    <input
+                      type="date"
+                      value={post.date ?? ''}
                       onChange={(event) =>
-                        updateScheduledPost(index, { time: event.target.value })
+                        updateScheduledPost(index, { date: event.target.value || null })
                       }
                       disabled={!canManage}
                     />
+                    <small>
+                      Choose a future date to publish once in the selected time zone; leave it
+                      blank to repeat daily.
+                    </small>
                   </label>
                   <label className="instagram-field">
                     <span>Image for this post</span>
@@ -1003,7 +1179,8 @@ export default function InstagramAutomationPage() {
             <Plus size={15} /> Add post slot
           </button>
           <small className="instagram-schedule-help">
-            Choose unique times on 15-minute boundaries. The Worker checks every 15 minutes.
+            Choose any minute from 00 to 59. A selected date publishes once; a blank date repeats
+            daily. The Worker checks every minute.
           </small>
           <label className="instagram-toggle instagram-auto-toggle">
             <input
@@ -1015,8 +1192,8 @@ export default function InstagramAutomationPage() {
             <span>
               <strong>Automatically publish at the scheduled times</strong>
               <small>
-                Requires a connected Business/Creator account. Each saved post publishes only its
-                assigned image and caption at its own time.
+                Requires a connected Business/Creator account. A selected date publishes once;
+                leaving the date blank repeats that post daily.
               </small>
             </span>
           </label>
@@ -1106,8 +1283,9 @@ export default function InstagramAutomationPage() {
             <CheckCircle2 size={18} />
           </div>
           <div>
+            <span className="instagram-step-label">STEP 04 · REVIEW</span>
             <h2>Automation status</h2>
-            <p>Scheduled publishing supports up to 10 posts per day.</p>
+            <p>Scheduled publishing supports up to 10 posts, with a date and time for each.</p>
           </div>
         </div>
         {!canManage && (

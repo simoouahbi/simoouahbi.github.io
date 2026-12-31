@@ -25,7 +25,7 @@
     },
   ],
   "triggers": {
-    "crons": ["*/15 * * * *"],
+    "crons": ["* * * * *"],
   },
   "vars": {
     "FRONTEND_URL": "https://simoouahbi.github.io",
