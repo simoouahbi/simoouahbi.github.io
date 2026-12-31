@@ -36,10 +36,16 @@ const DEFAULT_PROMPT = [
   'Keep it clear, useful, and natural. Do not claim to have seen image details that are not',
   'available in the URL. Avoid unsupported claims and excessive hashtags. Return only the caption.',
 ].join(' ');
-const MAX_BODY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = 256 * 1024;
 const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MEDIA_CHUNK_BYTES = 4 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 3000;
 const MAX_CAPTION_CHARS = 2200;
+const MAX_TITLE_CHARS = 150;
+const MAX_DESCRIPTION_CHARS = 1600;
+const MAX_HASHTAGS_CHARS = 600;
+const MAX_ALT_TEXT_CHARS = 1000;
 const MAX_MEDIA_URLS = 30;
 const MAX_UPLOADED_MEDIA = 10;
 const MAX_SCHEDULE_TIMES = 10;
@@ -280,7 +286,14 @@ function defaultSettings() {
     id: `post-${index + 1}`,
     time,
     date: null,
+    mediaUrl: '',
+    mediaType: 'IMAGE',
     imageUrl: '',
+    title: '',
+    description: '',
+    hashtags: '',
+    altText: '',
+    boostAfterPublish: false,
     caption: '',
     imagePrompt: DEFAULT_IMAGE_PROMPTS[index],
   }));
@@ -308,12 +321,39 @@ function defaultSettings() {
     lastStatus: 'not_configured',
     lastMessage: null,
     lastMediaId: null,
+    boostReminder: null,
+    boostReminders: [],
   };
 }
 
 function schedulePostsFor(settings) {
   if (Array.isArray(settings.schedulePosts)) {
-    return settings.schedulePosts.map((post) => ({ ...post, date: post.date ?? null }));
+    return settings.schedulePosts.map((post) => {
+      const mediaUrl =
+        typeof post.mediaUrl === 'string'
+          ? post.mediaUrl
+          : typeof post.imageUrl === 'string'
+            ? post.imageUrl
+            : '';
+      const mediaType =
+        post.mediaType === 'REELS' || post.mediaType === 'VIDEO'
+          ? 'REELS'
+          : post.mediaType === 'IMAGE'
+            ? 'IMAGE'
+            : mediaTypeForUrl(mediaUrl);
+      return {
+        ...post,
+        date: post.date ?? null,
+        mediaUrl,
+        mediaType,
+        imageUrl: mediaUrl,
+        title: typeof post.title === 'string' ? post.title : '',
+        description: typeof post.description === 'string' ? post.description : '',
+        hashtags: typeof post.hashtags === 'string' ? post.hashtags : '',
+        altText: typeof post.altText === 'string' ? post.altText : '',
+        boostAfterPublish: post.boostAfterPublish === true,
+      };
+    });
   }
   const times =
     Array.isArray(settings.scheduleTimes) && settings.scheduleTimes.length
@@ -323,7 +363,14 @@ function schedulePostsFor(settings) {
     id: `legacy-post-${index + 1}`,
     time,
     date: null,
+    mediaUrl: settings.imageUrls?.[index] ?? '',
+    mediaType: mediaTypeForUrl(settings.imageUrls?.[index] ?? ''),
     imageUrl: settings.imageUrls?.[index] ?? '',
+    title: '',
+    description: '',
+    hashtags: '',
+    altText: '',
+    boostAfterPublish: false,
     caption: '',
     imagePrompt: DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
   }));
@@ -353,6 +400,12 @@ function publicSettings(value) {
     lastStatus: value.lastStatus ?? 'not_configured',
     lastMessage: value.lastMessage ?? null,
     lastMediaId: value.lastMediaId ?? null,
+    boostReminder: value.boostReminder ?? null,
+    boostReminders: Array.isArray(value.boostReminders)
+      ? value.boostReminders
+      : value.boostReminder
+        ? [value.boostReminder]
+        : [],
   };
 }
 
@@ -384,6 +437,14 @@ function validOptionalDate(value) {
   return value === undefined || value === null || value === '' || validCalendarDate(value);
 }
 
+function mediaTypeForUrl(value) {
+  try {
+    return /\.(?:mp4|mov)$/i.test(new URL(value).pathname) ? 'REELS' : 'IMAGE';
+  } catch {
+    return 'IMAGE';
+  }
+}
+
 function isWorkersAiQuotaError(error) {
   const message = error instanceof Error ? error.message : String(error);
   return /\b4006\b|used up your daily free allocation|daily free allocation of [\d,]+ neurons/i.test(
@@ -393,7 +454,7 @@ function isWorkersAiQuotaError(error) {
 
 function normalizeImageUrls(value) {
   if (!Array.isArray(value) || value.length > MAX_MEDIA_URLS) {
-    throw new TypeError(`Use no more than ${MAX_MEDIA_URLS} public image URLs.`);
+    throw new TypeError(`Use no more than ${MAX_MEDIA_URLS} public media URLs.`);
   }
   const urls = value.map((entry) => {
     if (typeof entry !== 'string') throw new TypeError('Every media URL must be text.');
@@ -403,7 +464,7 @@ function normalizeImageUrls(value) {
     }
     return url.toString();
   });
-  if (new Set(urls).size !== urls.length) throw new TypeError('Remove duplicate image URLs.');
+  if (new Set(urls).size !== urls.length) throw new TypeError('Remove duplicate media URLs.');
   return urls;
 }
 
@@ -414,6 +475,27 @@ function validateCaption(value) {
     throw new TypeError(`Caption must contain 1 to ${MAX_CAPTION_CHARS} characters.`);
   }
   return caption;
+}
+
+function captionFromPost(post) {
+  const caption = [post.title, post.description, post.hashtags]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join('\n\n');
+  return caption ? validateCaption(caption) : '';
+}
+
+function parseByteRange(value, size) {
+  if (!value) return { start: 0, end: size - 1, partial: false };
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value.trim());
+  if (!match || (!match[1] && !match[2]) || size < 1) return null;
+  let start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  let end = match[2] && match[1] ? Number(match[2]) : size - 1;
+  if (!match[1]) end = size - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size)
+    return null;
+  end = Math.min(end, size - 1);
+  return { start, end, partial: true };
 }
 
 function callbackUrl(workerOrigin) {
@@ -427,10 +509,11 @@ function callbackUrl(workerOrigin) {
 
 function frontendReturnPath(value) {
   if (value === null) return '/instagram-automation.html';
-  return [
-    '/instagram-automation.html',
-    '/0661619230.github.io/instagram-automation.html',
-  ].includes(value) ? value : null;
+  return ['/instagram-automation.html', '/0661619230.github.io/instagram-automation.html'].includes(
+    value,
+  )
+    ? value
+    : null;
 }
 
 function frontendReturnUrl(env, status, sessionToken, returnOrigin, returnPath) {
@@ -488,7 +571,9 @@ function oauthErrorDiagnostics(payload) {
 
 async function accessTokenFor(settings, env) {
   if (settings.authProvider !== 'unified_login') {
-    throw new Error('Reconnect using Instagram or Facebook through Unified Login before publishing.');
+    throw new Error(
+      'Reconnect using Instagram or Facebook through Unified Login before publishing.',
+    );
   }
   if (!settings.accessTokenEncrypted) throw new Error('Reconnect the Instagram account.');
   const token = await decryptToken(settings.accessTokenEncrypted, env);
@@ -525,7 +610,15 @@ async function generateCaption(env, prompt, imageUrl) {
   return validateCaption(caption);
 }
 
-async function publishImage(env, token, userId, imageUrl, caption) {
+async function publishMedia(
+  env,
+  token,
+  userId,
+  mediaUrl,
+  caption,
+  mediaType = 'IMAGE',
+  altText = '',
+) {
   const limit = await graphRequest(
     env,
     token,
@@ -535,27 +628,44 @@ async function publishImage(env, token, userId, imageUrl, caption) {
   if (usage >= 100)
     throw new Error('Instagram daily publishing limit reached. Try again after the limit resets.');
 
+  const mediaParams =
+    mediaType === 'REELS'
+      ? {
+          media_type: 'REELS',
+          video_url: mediaUrl,
+          caption,
+          share_to_feed: 'true',
+        }
+      : {
+          image_url: mediaUrl,
+          caption,
+          ...(altText.trim() ? { alt_text: altText.trim() } : {}),
+        };
   const container = await graphRequest(env, token, `${encodeURIComponent(userId)}/media`, {
     method: 'POST',
-    body: new URLSearchParams({ image_url: imageUrl, caption }),
+    body: new URLSearchParams(mediaParams),
   });
   if (typeof container.id !== 'string')
     throw new Error('Instagram did not return a media container ID.');
 
   let status = 'IN_PROGRESS';
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  for (let attempt = 0; attempt < (mediaType === 'REELS' ? 30 : 5); attempt += 1) {
     const result = await graphRequest(env, token, container.id + '?fields=status_code');
     status = result.status_code ?? 'IN_PROGRESS';
     if (status === 'FINISHED') break;
     if (status === 'ERROR' || status === 'EXPIRED') {
       throw new Error(
-        `Instagram could not process this image (${status}). Verify it is a public JPEG image URL.`,
+        mediaType === 'REELS'
+          ? `Instagram could not process this video (${status}). Verify it is a public MP4 or MOV video URL.`
+          : `Instagram could not process this image (${status}). Verify it is a public JPEG image URL.`,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await new Promise((resolve) => setTimeout(resolve, mediaType === 'REELS' ? 2000 : 1200));
   }
   if (status !== 'FINISHED')
-    throw new Error('Instagram is still processing the image. Try publishing again later.');
+    throw new Error(
+      `Instagram is still processing the ${mediaType === 'REELS' ? 'video' : 'image'}. Try publishing again later.`,
+    );
 
   const published = await graphRequest(env, token, `${encodeURIComponent(userId)}/media_publish`, {
     method: 'POST',
@@ -564,6 +674,10 @@ async function publishImage(env, token, userId, imageUrl, caption) {
   if (typeof published.id !== 'string')
     throw new Error('Instagram did not confirm the published media ID.');
   return published.id;
+}
+
+async function publishImage(env, token, userId, imageUrl, caption) {
+  return publishMedia(env, token, userId, imageUrl, caption);
 }
 
 function localDateAndTime(date, timeZone) {
@@ -675,7 +789,7 @@ export class InstagramAutomationStore {
     const { pathname } = url;
     if (pathname === '/oauth/callback' && request.method === 'GET') return this.completeOAuth(url);
     if (pathname.startsWith('/media/') && ['GET', 'HEAD'].includes(request.method))
-      return this.readPublicMedia(pathname, request.method);
+      return this.readPublicMedia(pathname, request.method, request.headers.get('Range'));
     if (pathname === '/internal/scheduled' && request.method === 'POST') {
       await this.runScheduled();
       return jsonResponse(200, { ok: true });
@@ -716,7 +830,8 @@ export class InstagramAutomationStore {
       !this.env.INSTAGRAM_CONFIG_ID
     ) {
       return jsonResponse(503, {
-        error: 'Set the Meta App ID, App Secret, and Unified Login configuration ID on the Worker first.',
+        error:
+          'Set the Meta App ID, App Secret, and Unified Login configuration ID on the Worker first.',
       });
     }
     const requestUrl = new URL(request.url);
@@ -756,13 +871,16 @@ export class InstagramAutomationStore {
     const state = url.searchParams.get('state');
     const storedState = state ? await this.ctx.storage.get(`oauth-state:${state}`) : undefined;
     const status = (value, sessionToken) =>
-      Response.redirect(frontendReturnUrl(
-        this.env,
-        value,
-        sessionToken,
-        storedState?.returnOrigin,
-        storedState?.returnPath,
-      ), 302);
+      Response.redirect(
+        frontendReturnUrl(
+          this.env,
+          value,
+          sessionToken,
+          storedState?.returnOrigin,
+          storedState?.returnPath,
+        ),
+        302,
+      );
     if (state) await this.ctx.storage.delete(`oauth-state:${state}`);
     if (url.searchParams.has('error') || !state) return status('authorization_cancelled');
     if (!storedState || storedState.expiresAt < Date.now()) return status('invalid_state');
@@ -882,13 +1000,26 @@ export class InstagramAutomationStore {
     const rawPosts = Array.isArray(body.schedulePosts)
       ? body.schedulePosts
       : (Array.isArray(body.scheduleTimes) ? body.scheduleTimes : [body.time ?? current.time]).map(
-          (time, index) => ({
-            id: `legacy-post-${index + 1}`,
-            time,
-            imageUrl: current.imageUrls[index] ?? '',
-            caption: '',
-            imagePrompt: DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
-          }),
+          (time, index) => {
+            const mediaUrl =
+              (Array.isArray(body.scheduleTimes) && Array.isArray(body.imageUrls)
+                ? body.imageUrls[index]
+                : current.imageUrls[index]) ?? '';
+            return {
+              id: `legacy-post-${index + 1}`,
+              time,
+              mediaUrl,
+              mediaType: mediaTypeForUrl(mediaUrl),
+              imageUrl: mediaUrl,
+              title: '',
+              description: '',
+              hashtags: '',
+              altText: '',
+              boostAfterPublish: false,
+              caption: '',
+              imagePrompt: DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
+            };
+          },
         );
     if (
       rawPosts.length < 1 ||
@@ -908,12 +1039,8 @@ export class InstagramAutomationStore {
       });
     }
     const postIds = new Set(rawPosts.map(({ id }) => id));
-    const scheduleSlots = new Set(
-      rawPosts.map(({ date, time }) => `${date || 'daily'}:${time}`),
-    );
-    const dailyTimes = new Set(
-      rawPosts.filter(({ date }) => !date).map(({ time }) => time),
-    );
+    const scheduleSlots = new Set(rawPosts.map(({ date, time }) => `${date || 'daily'}:${time}`));
+    const dailyTimes = new Set(rawPosts.filter(({ date }) => !date).map(({ time }) => time));
     const duplicateDailySlot = rawPosts.some(
       ({ date, time }) => Boolean(date) && dailyTimes.has(time),
     );
@@ -942,9 +1069,9 @@ export class InstagramAutomationStore {
     } catch (error) {
       return jsonResponse(400, { error: error.message });
     }
-    const generatedUrls = new Set(
-      (current.generatedMedia ?? []).map(({ url }) => url),
-    );
+    const generatedUrls = new Set((current.generatedMedia ?? []).map(({ url }) => url));
+    const uploadedMedia = new Map((current.uploadedMedia ?? []).map((media) => [media.url, media]));
+    const generatedMedia = new Set(generatedUrls);
     const schedulePosts = [];
     try {
       for (const [index, post] of rawPosts.entries()) {
@@ -961,26 +1088,78 @@ export class InstagramAutomationStore {
             `Caption for post ${index + 1} must be no longer than ${MAX_CAPTION_CHARS} characters.`,
           );
         }
-        let imageUrl = '';
-        if (typeof post.imageUrl !== 'string') {
-          throw new TypeError(`Choose an image for post ${index + 1}.`);
-        }
-        if (post.imageUrl.trim()) {
-          imageUrl = normalizeImageUrls([post.imageUrl])[0];
-          if (!imageUrls.includes(imageUrl) && !generatedUrls.has(imageUrl)) {
-            throw new TypeError(`Choose a library or generated image for post ${index + 1}.`);
+        for (const [field, label, maxLength] of [
+          ['title', 'Title', MAX_TITLE_CHARS],
+          ['description', 'Description', MAX_DESCRIPTION_CHARS],
+          ['hashtags', 'Hashtags', MAX_HASHTAGS_CHARS],
+          ['altText', 'Alternative text', MAX_ALT_TEXT_CHARS],
+        ]) {
+          const value = post[field] ?? '';
+          if (typeof value !== 'string' || value.length > maxLength) {
+            throw new TypeError(
+              `${label} for post ${index + 1} must be no longer than ${maxLength} characters.`,
+            );
           }
         }
-        schedulePosts.push({
+        const rawMediaUrl =
+          typeof post.mediaUrl === 'string'
+            ? post.mediaUrl
+            : typeof post.imageUrl === 'string'
+              ? post.imageUrl
+              : '';
+        if (typeof rawMediaUrl !== 'string') {
+          throw new TypeError(`Choose media for post ${index + 1}.`);
+        }
+        const mediaUrl = rawMediaUrl.trim() ? normalizeImageUrls([rawMediaUrl])[0] : '';
+        const mediaType =
+          post.mediaType === 'REELS' || post.mediaType === 'VIDEO'
+            ? 'REELS'
+            : post.mediaType === undefined
+              ? mediaTypeForUrl(mediaUrl)
+              : post.mediaType;
+        if (mediaType !== 'IMAGE' && mediaType !== 'REELS') {
+          throw new TypeError(`Choose photo or video media for post ${index + 1}.`);
+        }
+        if (mediaUrl) {
+          if (!imageUrls.includes(mediaUrl) && !generatedUrls.has(mediaUrl)) {
+            throw new TypeError(`Choose media from the library for post ${index + 1}.`);
+          }
+          if (mediaTypeForUrl(mediaUrl) !== mediaType) {
+            throw new TypeError(`Choose a URL whose file type matches post ${index + 1}.`);
+          }
+          const uploaded = uploadedMedia.get(mediaUrl);
+          if (uploaded?.mediaType && uploaded.mediaType !== mediaType) {
+            throw new TypeError(`The selected file type does not match post ${index + 1}.`);
+          }
+          if (generatedMedia.has(mediaUrl) && mediaType !== 'IMAGE') {
+            throw new TypeError(
+              `Generated images can only be assigned to photo post ${index + 1}.`,
+            );
+          }
+        }
+        const schedulePost = {
           id: post.id,
           time: post.time,
           date: post.date || null,
-          imageUrl,
+          mediaUrl,
+          mediaType,
+          imageUrl: mediaUrl,
+          title: (post.title ?? '').trim(),
+          description: (post.description ?? '').trim(),
+          hashtags: (post.hashtags ?? '').trim(),
+          altText: (post.altText ?? '').trim(),
+          boostAfterPublish: post.boostAfterPublish === true,
           caption: post.caption.trim(),
           imagePrompt:
-            post.imagePrompt.trim() ||
-            DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
-        });
+            post.imagePrompt.trim() || DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
+        };
+        if (
+          !schedulePost.caption &&
+          (schedulePost.title || schedulePost.description || schedulePost.hashtags)
+        ) {
+          captionFromPost(schedulePost);
+        }
+        schedulePosts.push(schedulePost);
       }
     } catch (error) {
       return jsonResponse(400, { error: error.message });
@@ -1011,20 +1190,36 @@ export class InstagramAutomationStore {
       body.dailyImageGeneration === undefined
         ? current.dailyImageGeneration !== false
         : body.dailyImageGeneration === true;
-    if (enabled && !dailyImageGeneration) {
-      const assignedImages = schedulePosts.map(({ imageUrl }) => imageUrl).filter(Boolean);
-      if (
-        assignedImages.length !== schedulePosts.length ||
-        new Set(assignedImages).size !== schedulePosts.length
-      ) {
+    if (enabled) {
+      const postsMissingMedia = schedulePosts.some(
+        (post) => post.mediaType === 'REELS' && !post.mediaUrl,
+      );
+      if (postsMissingMedia) {
         return jsonResponse(400, {
-          error: 'Assign a different public image to every scheduled post or enable daily Flux image generation.',
+          error: 'Assign a public MP4 or MOV video to every scheduled Reel post.',
         });
       }
+      if (!dailyImageGeneration) {
+        const assignedMedia = schedulePosts.map(({ mediaUrl }) => mediaUrl).filter(Boolean);
+        if (
+          assignedMedia.length !== schedulePosts.length ||
+          new Set(assignedMedia).size !== schedulePosts.length
+        ) {
+          return jsonResponse(400, {
+            error:
+              'Assign different media to every post or enable daily FLUX image generation for photo posts.',
+          });
+        }
+      }
     }
-    if (enabled && dailyImageGeneration && schedulePosts.some(({ imagePrompt }) => !imagePrompt)) {
+    if (
+      enabled &&
+      dailyImageGeneration &&
+      schedulePosts.some(({ mediaType, imagePrompt }) => mediaType === 'IMAGE' && !imagePrompt)
+    ) {
       return jsonResponse(400, {
-        error: 'Add image-generation instructions to every scheduled post before enabling daily generation.',
+        error:
+          'Add image-generation instructions to every photo post before enabling daily generation.',
       });
     }
     const currentPrompts = schedulePostsFor(current)
@@ -1052,42 +1247,51 @@ export class InstagramAutomationStore {
             generationMessage: 'Post slots changed. New daily images will be generated.',
           }
         : {}),
-      uploadedMedia: (current.uploadedMedia ?? []).filter(({ url }) =>
-        imageUrls.includes(url),
-      ),
+      uploadedMedia: (current.uploadedMedia ?? []).filter(({ url }) => imageUrls.includes(url)),
     };
     await this.saveSettings(accountId, updated);
     const retainedMedia = new Set(updated.uploadedMedia.map(({ key }) => key));
-    for (const { key } of current.uploadedMedia ?? []) {
-      if (!retainedMedia.has(key)) await this.ctx.storage.delete(key);
+    for (const media of current.uploadedMedia ?? []) {
+      if (!retainedMedia.has(media.key)) await this.deleteStoredMedia(media);
     }
     return jsonResponse(200, publicSettings(updated));
   }
 
+  async deleteStoredMedia(media) {
+    const chunkCount = Number.isInteger(media.chunkCount) ? media.chunkCount : 0;
+    for (let index = 0; index < chunkCount; index += 1) {
+      await this.ctx.storage.delete(`${media.key}:chunk:${index}`);
+    }
+    await this.ctx.storage.delete(media.key);
+    await this.ctx.storage.delete(`${media.key}:meta`);
+  }
+
   async removeMedia(request, accountId) {
     const body = await readJson(request);
-    let imageUrl;
+    let mediaUrl;
     try {
-      imageUrl = normalizeImageUrls([body.imageUrl])[0];
+      mediaUrl = normalizeImageUrls([body.mediaUrl ?? body.imageUrl])[0];
     } catch (error) {
       return jsonResponse(400, { error: error.message });
     }
     const settings = await this.readSettings(accountId);
-    const uploaded = (settings.uploadedMedia ?? []).find(({ url }) => url === imageUrl);
-    const generated = (settings.generatedMedia ?? []).find(({ url }) => url === imageUrl);
+    const uploaded = (settings.uploadedMedia ?? []).find(({ url }) => url === mediaUrl);
+    const generated = (settings.generatedMedia ?? []).find(({ url }) => url === mediaUrl);
     const updated = {
       ...settings,
-      imageUrls: settings.imageUrls.filter((url) => url !== imageUrl),
+      imageUrls: settings.imageUrls.filter((url) => url !== mediaUrl),
       schedulePosts: schedulePostsFor(settings).map((post) =>
-        post.imageUrl === imageUrl ? { ...post, imageUrl: '' } : post,
+        post.mediaUrl === mediaUrl
+          ? { ...post, mediaUrl: '', mediaType: 'IMAGE', imageUrl: '' }
+          : post,
       ),
-      uploadedMedia: (settings.uploadedMedia ?? []).filter(({ url }) => url !== imageUrl),
-      generatedMedia: (settings.generatedMedia ?? []).filter(({ url }) => url !== imageUrl),
+      uploadedMedia: (settings.uploadedMedia ?? []).filter(({ url }) => url !== mediaUrl),
+      generatedMedia: (settings.generatedMedia ?? []).filter(({ url }) => url !== mediaUrl),
     };
     updated.scheduleTimes = updated.schedulePosts.map(({ time }) => time).sort();
     updated.time = updated.scheduleTimes[0] ?? DEFAULT_TIME;
     await this.saveSettings(accountId, updated);
-    if (uploaded) await this.ctx.storage.delete(uploaded.key);
+    if (uploaded) await this.deleteStoredMedia(uploaded);
     if (generated) await this.ctx.storage.delete(generated.key);
     return jsonResponse(200, publicSettings(updated));
   }
@@ -1106,7 +1310,7 @@ export class InstagramAutomationStore {
       return jsonResponse(quotaExceeded ? 429 : 502, {
         error: quotaExceeded
           ? WORKERS_AI_QUOTA_MESSAGE
-          : refreshed.generationMessage ?? 'Daily image generation failed.',
+          : (refreshed.generationMessage ?? 'Daily image generation failed.'),
         settings: publicSettings(refreshed),
       });
     }
@@ -1131,14 +1335,31 @@ export class InstagramAutomationStore {
       await this.saveSettings(accountId, settings);
       return null;
     }
-    const schedulePosts = allSchedulePosts.filter((post) => !post.date || post.date === date);
+    const duePosts = allSchedulePosts.filter((post) => !post.date || post.date === date);
+    if (!duePosts.length) {
+      const updated = {
+        ...settings,
+        lastGenerationDate: date,
+        lastGenerationAttemptDate: date,
+        generationStatus: 'not_due',
+        generationMessage:
+          'No post dates are due today. Images will be generated on their selected dates.',
+      };
+      await this.saveSettings(accountId, updated);
+      return updated;
+    }
+    const generatedUrls = new Set((settings.generatedMedia ?? []).map(({ url }) => url));
+    const schedulePosts = duePosts.filter(
+      (post) => post.mediaType === 'IMAGE' && (!post.mediaUrl || generatedUrls.has(post.mediaUrl)),
+    );
     if (!schedulePosts.length) {
       const updated = {
         ...settings,
         lastGenerationDate: date,
         lastGenerationAttemptDate: date,
         generationStatus: 'not_due',
-        generationMessage: 'No post dates are due today. Images will be generated on their selected dates.',
+        generationMessage:
+          'Every due photo post has assigned media; no image-generation quota was used.',
       };
       await this.saveSettings(accountId, updated);
       return updated;
@@ -1190,7 +1411,9 @@ export class InstagramAutomationStore {
           databaseSize + imageBytes.byteLength + MEDIA_STORAGE_RESERVE_BYTES >
             MAX_MEDIA_STORAGE_BYTES
         ) {
-          throw new Error('Instagram image storage is nearly full. Remove unused images and try again.');
+          throw new Error(
+            'Instagram image storage is nearly full. Remove unused images and try again.',
+          );
         }
         const mediaId = randomToken(18);
         const key = `instagram-generated:${accountId}:${mediaId}`;
@@ -1215,9 +1438,14 @@ export class InstagramAutomationStore {
         ...settings,
         schedulePosts: allSchedulePosts.map((post) => {
           const generatedImage = mediaByPostId.get(post.id);
+          const mediaUrl =
+            post.mediaType === 'IMAGE'
+              ? (generatedImage?.url ?? (replacedImages.has(post.mediaUrl) ? '' : post.mediaUrl))
+              : post.mediaUrl;
           return {
             ...post,
-            imageUrl: generatedImage?.url ?? (replacedImages.has(post.imageUrl) ? '' : post.imageUrl),
+            mediaUrl,
+            imageUrl: mediaUrl,
           };
         }),
         generatedMedia: newMedia,
@@ -1248,7 +1476,7 @@ export class InstagramAutomationStore {
   async uploadMedia(request, accountId) {
     const settings = await this.readSettings(accountId);
     if (!settings.connected) {
-      return jsonResponse(400, { error: 'Connect Instagram before uploading images.' });
+      return jsonResponse(400, { error: 'Connect Instagram before uploading media.' });
     }
     const libraryUrls = new Set([
       ...(settings.imageUrls ?? []),
@@ -1256,42 +1484,61 @@ export class InstagramAutomationStore {
     ]);
     if (libraryUrls.size >= MAX_MEDIA_URLS) {
       return jsonResponse(400, {
-        error: `Keep no more than ${MAX_MEDIA_URLS} images in the library.`,
+        error: `Keep no more than ${MAX_MEDIA_URLS} media items in the library.`,
       });
     }
     if ((settings.uploadedMedia ?? []).length >= MAX_UPLOADED_MEDIA) {
       return jsonResponse(400, {
-        error: `Upload no more than ${MAX_UPLOADED_MEDIA} JPEG files per Instagram account.`,
+        error: `Upload no more than ${MAX_UPLOADED_MEDIA} media files per Instagram account.`,
       });
     }
-    if (!/^image\/jpeg(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
-      return jsonResponse(415, { error: 'Choose a JPEG image file.' });
+    const mimeType = (request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+    const mediaConfig = {
+      'image/jpeg': { mediaType: 'IMAGE', extension: 'jpg', maxBytes: MAX_IMAGE_BYTES },
+      'video/mp4': { mediaType: 'REELS', extension: 'mp4', maxBytes: MAX_VIDEO_BYTES },
+      'video/quicktime': { mediaType: 'REELS', extension: 'mov', maxBytes: MAX_VIDEO_BYTES },
+    }[mimeType];
+    if (!mediaConfig) {
+      return jsonResponse(415, {
+        error:
+          'Use JPEG photos (PNG/WebP must be converted) or MP4/MOV videos. Standalone MP3 audio cannot be published to Instagram.',
+      });
     }
     const contentLength = Number(request.headers.get('Content-Length') ?? 0);
-    if (contentLength > MAX_IMAGE_BYTES) {
-      return jsonResponse(413, { error: 'Each JPEG image must be 7 MB or smaller.' });
+    if (contentLength > mediaConfig.maxBytes) {
+      return jsonResponse(413, {
+        error:
+          mediaConfig.mediaType === 'IMAGE'
+            ? 'Each JPEG image must be 7 MB or smaller.'
+            : 'Each MP4/MOV video must be 50 MB or smaller.',
+      });
     }
-    const imageBytes = await readLimitedBytes(
+    const mediaBytes = await readLimitedBytes(
       request,
-      MAX_IMAGE_BYTES,
-      'Each JPEG image must be 7 MB or smaller.',
+      mediaConfig.maxBytes,
+      mediaConfig.mediaType === 'IMAGE'
+        ? 'Each JPEG image must be 7 MB or smaller.'
+        : 'Each MP4/MOV video must be 50 MB or smaller.',
     );
-    if (!imageBytes.byteLength) return jsonResponse(400, { error: 'Choose a JPEG image file.' });
-    if (
-      imageBytes[0] !== 0xff ||
-      imageBytes[1] !== 0xd8 ||
-      imageBytes[2] !== 0xff
+    if (!mediaBytes.byteLength)
+      return jsonResponse(400, { error: 'Choose a non-empty media file.' });
+    if (mediaConfig.mediaType === 'IMAGE') {
+      if (mediaBytes[0] !== 0xff || mediaBytes[1] !== 0xd8 || mediaBytes[2] !== 0xff) {
+        return jsonResponse(400, { error: 'The selected file is not a valid JPEG image.' });
+      }
+    } else if (
+      mediaBytes.byteLength < 12 ||
+      String.fromCharCode(...mediaBytes.subarray(4, 8)) !== 'ftyp'
     ) {
-      return jsonResponse(400, { error: 'The selected file is not a valid JPEG image.' });
+      return jsonResponse(400, { error: 'The selected video is not a valid MP4/MOV container.' });
     }
     const databaseSize = this.ctx.storage.sql?.databaseSize;
     if (
       typeof databaseSize === 'number' &&
-      databaseSize + imageBytes.byteLength + MEDIA_STORAGE_RESERVE_BYTES >
-        MAX_MEDIA_STORAGE_BYTES
+      databaseSize + mediaBytes.byteLength + MEDIA_STORAGE_RESERVE_BYTES > MAX_MEDIA_STORAGE_BYTES
     ) {
       return jsonResponse(507, {
-        error: 'Instagram image storage is nearly full. Remove unused uploaded images and try again.',
+        error: 'Instagram media storage is nearly full. Remove unused uploads and try again.',
       });
     }
 
@@ -1306,32 +1553,116 @@ export class InstagramAutomationStore {
     }
     const mediaId = randomToken(18);
     const key = `instagram-media:${accountId}:${mediaId}`;
-    const publicUrl = new URL(`/media/${encodeURIComponent(accountId)}/${mediaId}.jpg`, publicOrigin)
-      .toString();
-    await this.ctx.storage.put(key, imageBytes);
-    settings.uploadedMedia = [...(settings.uploadedMedia ?? []), { key, url: publicUrl }];
-    await this.saveSettings(accountId, settings);
+    const publicUrl = new URL(
+      `/media/${encodeURIComponent(accountId)}/${mediaId}.${mediaConfig.extension}`,
+      publicOrigin,
+    ).toString();
+    const chunkCount =
+      mediaConfig.mediaType === 'REELS' ? Math.ceil(mediaBytes.byteLength / MEDIA_CHUNK_BYTES) : 0;
+    try {
+      if (chunkCount) {
+        for (let index = 0; index < chunkCount; index += 1) {
+          const start = index * MEDIA_CHUNK_BYTES;
+          await this.ctx.storage.put(
+            `${key}:chunk:${index}`,
+            mediaBytes.slice(start, Math.min(start + MEDIA_CHUNK_BYTES, mediaBytes.byteLength)),
+          );
+        }
+      } else {
+        await this.ctx.storage.put(key, mediaBytes);
+      }
+      await this.ctx.storage.put(`${key}:meta`, {
+        mimeType,
+        mediaType: mediaConfig.mediaType,
+        size: mediaBytes.byteLength,
+        chunkCount,
+      });
+      settings.imageUrls = [...new Set([...(settings.imageUrls ?? []), publicUrl])];
+      settings.uploadedMedia = [
+        ...(settings.uploadedMedia ?? []),
+        {
+          key,
+          url: publicUrl,
+          mediaType: mediaConfig.mediaType,
+          mimeType,
+          size: mediaBytes.byteLength,
+          chunkCount,
+        },
+      ];
+      await this.saveSettings(accountId, settings);
+    } catch (error) {
+      await this.deleteStoredMedia({ key, chunkCount });
+      throw error;
+    }
     return jsonResponse(201, {
+      mediaUrl: publicUrl,
       imageUrl: publicUrl,
+      mediaType: mediaConfig.mediaType,
+      mimeType,
       uploadedMediaCount: settings.uploadedMedia.length,
     });
   }
 
-  async readPublicMedia(pathname, method) {
-    const match = pathname.match(/^\/media\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\.jpg$/);
+  async readPublicMedia(pathname, method, rangeHeader) {
+    const match = pathname.match(/^\/media\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\.(jpg|mp4|mov)$/);
     if (!match) return new Response('Not found.', { status: 404 });
     const [, accountId, mediaId] = match;
-    const imageBytes =
-      (await this.ctx.storage.get(`instagram-media:${accountId}:${mediaId}`)) ??
-      (await this.ctx.storage.get(`instagram-generated:${accountId}:${mediaId}`));
-    if (!(imageBytes instanceof Uint8Array)) return new Response('Not found.', { status: 404 });
-    return new Response(method === 'HEAD' ? null : imageBytes, {
-      status: 200,
+    const uploadedKey = `instagram-media:${accountId}:${mediaId}`;
+    const uploadedMetadata = await this.ctx.storage.get(`${uploadedKey}:meta`);
+    const generatedKey = `instagram-generated:${accountId}:${mediaId}`;
+    const uploadedBytes = uploadedMetadata ? null : await this.ctx.storage.get(uploadedKey);
+    const generatedBytes =
+      uploadedMetadata || uploadedBytes ? null : await this.ctx.storage.get(generatedKey);
+    const legacyBytes = uploadedBytes ?? generatedBytes;
+    const size = uploadedMetadata?.size ?? legacyBytes?.byteLength;
+    if (!Number.isSafeInteger(size) || size < 1) return new Response('Not found.', { status: 404 });
+    const byteRange = parseByteRange(rangeHeader, size);
+    if (!byteRange) {
+      return new Response(null, {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' },
+      });
+    }
+    const contentLength = byteRange.end - byteRange.start + 1;
+    let responseBytes = null;
+    if (method !== 'HEAD') {
+      responseBytes = new Uint8Array(contentLength);
+      if (uploadedMetadata?.chunkCount > 0) {
+        const firstChunk = Math.floor(byteRange.start / MEDIA_CHUNK_BYTES);
+        const lastChunk = Math.floor(byteRange.end / MEDIA_CHUNK_BYTES);
+        for (let index = firstChunk; index <= lastChunk; index += 1) {
+          const chunk = await this.ctx.storage.get(`${uploadedKey}:chunk:${index}`);
+          if (!(chunk instanceof Uint8Array)) return new Response('Not found.', { status: 404 });
+          const chunkStart = index * MEDIA_CHUNK_BYTES;
+          const copyStart = Math.max(byteRange.start, chunkStart);
+          const copyEnd = Math.min(byteRange.end + 1, chunkStart + chunk.byteLength);
+          responseBytes.set(
+            chunk.subarray(copyStart - chunkStart, copyEnd - chunkStart),
+            copyStart - byteRange.start,
+          );
+        }
+      } else {
+        const mediaBytes = uploadedMetadata ? await this.ctx.storage.get(uploadedKey) : legacyBytes;
+        if (!(mediaBytes instanceof Uint8Array)) return new Response('Not found.', { status: 404 });
+        responseBytes.set(mediaBytes.subarray(byteRange.start, byteRange.end + 1));
+      }
+    }
+    const mimeType =
+      uploadedMetadata?.mimeType ??
+      (match[3] === 'jpg' ? 'image/jpeg' : match[3] === 'mov' ? 'video/quicktime' : 'video/mp4');
+    const headers = {
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Content-Length': String(contentLength),
+      'Content-Type': mimeType,
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (byteRange.partial)
+      headers['Content-Range'] = `bytes ${byteRange.start}-${byteRange.end}/${size}`;
+    return new Response(responseBytes, {
+      status: byteRange.partial ? 206 : 200,
       headers: {
-        'Cache-Control': 'public, max-age=31536000, immutable',
-        'Content-Length': String(imageBytes.byteLength),
-        'Content-Type': 'image/jpeg',
-        'X-Content-Type-Options': 'nosniff',
+        ...headers,
       },
     });
   }
@@ -1357,11 +1688,25 @@ export class InstagramAutomationStore {
 
   async publishNow(request, accountId) {
     const body = await readJson(request);
-    let imageUrl;
+    let mediaUrl;
     let caption;
+    let mediaType;
+    let altText;
     try {
-      imageUrl = normalizeImageUrls([body.imageUrl])[0];
+      mediaUrl = normalizeImageUrls([body.mediaUrl ?? body.imageUrl])[0];
       caption = validateCaption(body.caption);
+      mediaType = body.mediaType ?? mediaTypeForUrl(mediaUrl);
+      altText = typeof body.altText === 'string' ? body.altText.trim() : '';
+      if (altText.length > MAX_ALT_TEXT_CHARS) {
+        throw new TypeError(
+          `Alternative text must be no longer than ${MAX_ALT_TEXT_CHARS} characters.`,
+        );
+      }
+      if (!['IMAGE', 'REELS'].includes(mediaType) || mediaTypeForUrl(mediaUrl) !== mediaType) {
+        throw new TypeError(
+          'Choose a public JPEG image or MP4/MOV video URL that matches its media type.',
+        );
+      }
     } catch (error) {
       return jsonResponse(400, { error: error.message });
     }
@@ -1370,15 +1715,17 @@ export class InstagramAutomationStore {
       return jsonResponse(400, { error: 'Connect the Instagram account before publishing.' });
     }
     const token = await accessTokenFor(settings, this.env);
-    const mediaId = await publishImage(
+    const mediaId = await publishMedia(
       this.env,
       token,
       settings.instagramUserId,
-      imageUrl,
+      mediaUrl,
       caption,
+      mediaType,
+      altText,
     );
     settings.lastStatus = 'published';
-    settings.lastMessage = 'Image post published successfully.';
+    settings.lastMessage = `${mediaType === 'REELS' ? 'Reel' : 'Image'} post published successfully.`;
     settings.lastMediaId = mediaId;
     await this.saveSettings(accountId, settings);
     return jsonResponse(200, { mediaId, settings: publicSettings(settings) });
@@ -1386,12 +1733,8 @@ export class InstagramAutomationStore {
 
   async disconnect(accountId) {
     const currentSettings = await this.readSettings(accountId);
-    for (const { key } of [
-      ...(currentSettings.uploadedMedia ?? []),
-      ...(currentSettings.generatedMedia ?? []),
-    ]) {
-      await this.ctx.storage.delete(key);
-    }
+    for (const media of currentSettings.uploadedMedia ?? []) await this.deleteStoredMedia(media);
+    for (const { key } of currentSettings.generatedMedia ?? []) await this.ctx.storage.delete(key);
     if (typeof currentSettings.publicSiteOrigin === 'string') {
       const siteKey = instagramPublicSiteKey(currentSettings.publicSiteOrigin);
       if ((await this.ctx.storage.get(siteKey)) === String(accountId)) {
@@ -1417,23 +1760,9 @@ export class InstagramAutomationStore {
 
   async runScheduledForAccount(accountId, settings, nowDate = new Date()) {
     if (!settings.connected || !settings.instagramUserId) return;
-    const now = localDateAndTime(nowDate, settings.timeZone);
-    if (settings.dailyImageGeneration && settings.lastGenerationDate !== now.date) {
-      const generated = await this.generateDailyImages(accountId, settings, nowDate);
-      if (!generated || generated.lastGenerationDate !== now.date) {
-        if (settings.enabled) {
-          settings.lastStatus = 'failed';
-          settings.lastMessage =
-            settings.generationMessage ?? 'Daily image generation failed; no post was published.';
-          await this.saveSettings(accountId, settings);
-        }
-        return;
-      }
-      settings = generated;
-    }
     if (!settings.enabled) return;
-    const schedulePosts = schedulePostsFor(settings);
-    const post = schedulePosts.find(
+    const now = localDateAndTime(nowDate, settings.timeZone);
+    let post = schedulePostsFor(settings).find(
       ({ time, date }) => time === now.time && (!date || date === now.date),
     );
     if (!post) return;
@@ -1444,9 +1773,32 @@ export class InstagramAutomationStore {
         : [];
     }
     if (lastAttemptPostIds.includes(post.id)) return;
-    if (!post.imageUrl) return;
+    const generatedMedia = new Set((settings.generatedMedia ?? []).map(({ url }) => url));
+    if (
+      settings.dailyImageGeneration &&
+      post.mediaType === 'IMAGE' &&
+      (!post.mediaUrl || generatedMedia.has(post.mediaUrl)) &&
+      settings.lastGenerationDate !== now.date
+    ) {
+      const generated = await this.generateDailyImages(accountId, settings, nowDate);
+      settings = generated ?? (await this.readSettings(accountId));
+      post = schedulePostsFor(settings).find(({ id }) => id === post.id);
+      if (
+        !post?.mediaUrl ||
+        post.mediaType !== 'IMAGE' ||
+        !settings.generatedMedia?.some(({ url }) => url === post.mediaUrl)
+      ) {
+        settings.lastStatus = 'failed';
+        settings.lastMessage =
+          settings.generationMessage ??
+          'Daily image generation failed; no image was published for this post.';
+        await this.saveSettings(accountId, settings);
+        return;
+      }
+    }
+    if (!post?.mediaUrl) return;
 
-    const imageUrl = post.imageUrl;
+    const mediaUrl = post.mediaUrl;
     const previousAttemptDate = settings.lastAttemptDate;
     settings.lastAttemptDate = now.date;
     settings.lastAttemptTimes = [
@@ -1458,22 +1810,52 @@ export class InstagramAutomationStore {
     settings.lastMessage = `Scheduled post ${post.id} is being sent to Instagram.`;
     await this.saveSettings(accountId, settings);
     try {
-      const caption = post.caption || (await generateCaption(
-        this.env,
-        settings.prompt,
-        imageUrl,
-      ));
+      let caption = post.caption || captionFromPost(post);
+      let captionAiSkipped = false;
+      if (!caption) {
+        try {
+          caption = await generateCaption(this.env, settings.prompt, mediaUrl);
+        } catch (error) {
+          if (!isWorkersAiQuotaError(error)) throw error;
+          captionAiSkipped = true;
+        }
+      }
       const token = await accessTokenFor(settings, this.env);
-      const mediaId = await publishImage(
+      const mediaId = await publishMedia(
         this.env,
         token,
         settings.instagramUserId,
-        imageUrl,
+        mediaUrl,
         caption,
+        post.mediaType,
+        post.altText,
       );
       settings.lastStatus = 'published';
-      settings.lastMessage = 'Scheduled image post published successfully.';
+      settings.lastMessage = [
+        `Scheduled ${post.mediaType === 'REELS' ? 'Reel' : 'image'} post published successfully.`,
+        captionAiSkipped
+          ? 'AI caption generation was skipped because the free daily quota is exhausted.'
+          : '',
+        post.boostAfterPublish
+          ? 'Open Meta Business Suite to review the post and choose whether to boost it; no ad or spend was created.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       settings.lastMediaId = mediaId;
+      if (post.boostAfterPublish) {
+        const boostReminder = {
+          postId: post.id,
+          mediaId,
+          mediaType: post.mediaType,
+          publishedAt: new Date().toISOString(),
+          url: 'https://business.facebook.com/latest/',
+        };
+        settings.boostReminders = [...(settings.boostReminders ?? []), boostReminder].slice(
+          -MAX_SCHEDULE_TIMES,
+        );
+        settings.boostReminder = boostReminder;
+      }
     } catch (error) {
       settings.lastStatus = 'failed';
       settings.lastMessage =
