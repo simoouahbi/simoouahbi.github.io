@@ -48,6 +48,8 @@ const MAX_MEDIA_STORAGE_BYTES = 900 * 1024 * 1024;
 const MEDIA_STORAGE_RESERVE_BYTES = 7 * 1024 * 1024;
 const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const IMAGE_MODEL = '@cf/black-forest-labs/flux-2-klein-9b';
+const WORKERS_AI_QUOTA_MESSAGE =
+  'Cloudflare Workers AI free daily quota is exhausted. Image and caption generation will work again after the quota resets; paid usage is required to continue today.';
 const encoder = new TextEncoder();
 
 function jsonResponse(status, value, headers = {}) {
@@ -277,6 +279,7 @@ function defaultSettings() {
   const schedulePosts = DEFAULT_SCHEDULE_TIMES.map((time, index) => ({
     id: `post-${index + 1}`,
     time,
+    date: null,
     imageUrl: '',
     caption: '',
     imagePrompt: DEFAULT_IMAGE_PROMPTS[index],
@@ -309,7 +312,9 @@ function defaultSettings() {
 }
 
 function schedulePostsFor(settings) {
-  if (Array.isArray(settings.schedulePosts)) return settings.schedulePosts;
+  if (Array.isArray(settings.schedulePosts)) {
+    return settings.schedulePosts.map((post) => ({ ...post, date: post.date ?? null }));
+  }
   const times =
     Array.isArray(settings.scheduleTimes) && settings.scheduleTimes.length
       ? settings.scheduleTimes
@@ -317,6 +322,7 @@ function schedulePostsFor(settings) {
   return times.map((time, index) => ({
     id: `legacy-post-${index + 1}`,
     time,
+    date: null,
     imageUrl: settings.imageUrls?.[index] ?? '',
     caption: '',
     imagePrompt: DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
@@ -365,7 +371,24 @@ function safeAvatarUrl(value) {
 }
 
 function validTime(value) {
-  return typeof value === 'string' && /^([01]\d|2[0-3]):(00|15|30|45)$/.test(value);
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function validCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function validOptionalDate(value) {
+  return value === undefined || value === null || value === '' || validCalendarDate(value);
+}
+
+function isWorkersAiQuotaError(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b4006\b|used up your daily free allocation|daily free allocation of [\d,]+ neurons/i.test(
+    message,
+  );
 }
 
 function normalizeImageUrls(value) {
@@ -876,17 +899,33 @@ export class InstagramAutomationStore {
           post !== null &&
           typeof post.id === 'string' &&
           /^[A-Za-z0-9_-]{1,64}$/.test(post.id) &&
-          validTime(post.time),
+          validTime(post.time) &&
+          validOptionalDate(post.date),
       )
     ) {
       return jsonResponse(400, {
-        error: `Create between 1 and ${MAX_SCHEDULE_TIMES} posts with unique IDs and 15-minute schedule times.`,
+        error: `Create between 1 and ${MAX_SCHEDULE_TIMES} posts with unique IDs, valid dates, and valid times.`,
       });
     }
     const postIds = new Set(rawPosts.map(({ id }) => id));
-    const scheduleTimes = new Set(rawPosts.map(({ time }) => time));
-    if (postIds.size !== rawPosts.length || scheduleTimes.size !== rawPosts.length) {
-      return jsonResponse(400, { error: 'Post IDs and schedule times must be unique.' });
+    const scheduleSlots = new Set(
+      rawPosts.map(({ date, time }) => `${date || 'daily'}:${time}`),
+    );
+    const dailyTimes = new Set(
+      rawPosts.filter(({ date }) => !date).map(({ time }) => time),
+    );
+    const duplicateDailySlot = rawPosts.some(
+      ({ date, time }) => Boolean(date) && dailyTimes.has(time),
+    );
+    if (
+      postIds.size !== rawPosts.length ||
+      scheduleSlots.size !== rawPosts.length ||
+      duplicateDailySlot
+    ) {
+      return jsonResponse(400, {
+        error:
+          'Post IDs and publication slots must be unique. A daily post cannot share a time with another post.',
+      });
     }
     if (
       typeof body.prompt !== 'string' ||
@@ -935,6 +974,7 @@ export class InstagramAutomationStore {
         schedulePosts.push({
           id: post.id,
           time: post.time,
+          date: post.date || null,
           imageUrl,
           caption: post.caption.trim(),
           imagePrompt:
@@ -944,6 +984,25 @@ export class InstagramAutomationStore {
       }
     } catch (error) {
       return jsonResponse(400, { error: error.message });
+    }
+    const now = localDateAndTime(new Date(), timeZone);
+    const currentPosts = new Map(schedulePostsFor(current).map((post) => [post.id, post]));
+    for (const post of schedulePosts) {
+      if (!post.date) continue;
+      const existing = currentPosts.get(post.id);
+      const scheduleChanged =
+        !existing ||
+        existing.date !== post.date ||
+        existing.time !== post.time ||
+        current.timeZone !== timeZone;
+      if (
+        scheduleChanged &&
+        (post.date < now.date || (post.date === now.date && post.time <= now.time))
+      ) {
+        return jsonResponse(400, {
+          error: `Choose a future date and time for post ${post.id}.`,
+        });
+      }
     }
     const enabled = body.enabled === true;
     if (enabled && !current.connected)
@@ -1041,8 +1100,13 @@ export class InstagramAutomationStore {
     const generated = await this.generateDailyImages(accountId, settings, nowDate, force);
     if (!generated) {
       const refreshed = await this.readSettings(accountId);
-      return jsonResponse(502, {
-        error: refreshed.generationMessage ?? 'Daily image generation failed.',
+      const quotaExceeded =
+        refreshed.generationStatus === 'quota_exhausted' ||
+        isWorkersAiQuotaError(refreshed.generationMessage);
+      return jsonResponse(quotaExceeded ? 429 : 502, {
+        error: quotaExceeded
+          ? WORKERS_AI_QUOTA_MESSAGE
+          : refreshed.generationMessage ?? 'Daily image generation failed.',
         settings: publicSettings(refreshed),
       });
     }
@@ -1060,12 +1124,24 @@ export class InstagramAutomationStore {
       await this.saveSettings(accountId, settings);
       return null;
     }
-    const schedulePosts = schedulePostsFor(settings);
-    if (!schedulePosts.length || schedulePosts.length > MAX_SCHEDULE_TIMES) {
+    const allSchedulePosts = schedulePostsFor(settings);
+    if (!allSchedulePosts.length || allSchedulePosts.length > MAX_SCHEDULE_TIMES) {
       settings.generationStatus = 'failed';
       settings.generationMessage = `Configure between 1 and ${MAX_SCHEDULE_TIMES} post slots to generate images.`;
       await this.saveSettings(accountId, settings);
       return null;
+    }
+    const schedulePosts = allSchedulePosts.filter((post) => !post.date || post.date === date);
+    if (!schedulePosts.length) {
+      const updated = {
+        ...settings,
+        lastGenerationDate: date,
+        lastGenerationAttemptDate: date,
+        generationStatus: 'not_due',
+        generationMessage: 'No post dates are due today. Images will be generated on their selected dates.',
+      };
+      await this.saveSettings(accountId, updated);
+      return updated;
     }
 
     settings.lastGenerationAttemptDate = date;
@@ -1134,12 +1210,16 @@ export class InstagramAutomationStore {
       }
 
       const mediaByPostId = new Map(newMedia.map((media) => [media.postId, media]));
+      const replacedImages = new Set((settings.generatedMedia ?? []).map(({ url }) => url));
       const updated = {
         ...settings,
-        schedulePosts: schedulePosts.map((post) => ({
-          ...post,
-          imageUrl: mediaByPostId.get(post.id).url,
-        })),
+        schedulePosts: allSchedulePosts.map((post) => {
+          const generatedImage = mediaByPostId.get(post.id);
+          return {
+            ...post,
+            imageUrl: generatedImage?.url ?? (replacedImages.has(post.imageUrl) ? '' : post.imageUrl),
+          };
+        }),
         generatedMedia: newMedia,
         lastGenerationDate: date,
         generationStatus: 'generated',
@@ -1152,9 +1232,13 @@ export class InstagramAutomationStore {
       return updated;
     } catch (error) {
       for (const { key } of newMedia) await this.ctx.storage.delete(key);
-      settings.generationStatus = 'failed';
-      settings.generationMessage =
-        error instanceof Error ? error.message : 'Daily image generation failed.';
+      const quotaExceeded = isWorkersAiQuotaError(error);
+      settings.generationStatus = quotaExceeded ? 'quota_exhausted' : 'failed';
+      settings.generationMessage = quotaExceeded
+        ? WORKERS_AI_QUOTA_MESSAGE
+        : error instanceof Error
+          ? error.message
+          : 'Daily image generation failed.';
       await this.saveSettings(accountId, settings);
       console.error('Daily Instagram image generation failed.', error);
       return null;
@@ -1265,6 +1349,8 @@ export class InstagramAutomationStore {
       return jsonResponse(200, { caption: await generateCaption(this.env, prompt, imageUrl) });
     } catch (error) {
       if (error instanceof TypeError) return jsonResponse(400, { error: error.message });
+      if (isWorkersAiQuotaError(error))
+        return jsonResponse(429, { error: WORKERS_AI_QUOTA_MESSAGE });
       throw error;
     }
   }
@@ -1347,7 +1433,9 @@ export class InstagramAutomationStore {
     }
     if (!settings.enabled) return;
     const schedulePosts = schedulePostsFor(settings);
-    const post = schedulePosts.find(({ time }) => time === now.time);
+    const post = schedulePosts.find(
+      ({ time, date }) => time === now.time && (!date || date === now.date),
+    );
     if (!post) return;
     let lastAttemptPostIds = [];
     if (settings.lastAttemptDate === now.date) {

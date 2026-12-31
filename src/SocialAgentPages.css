@@ -66,6 +66,24 @@
 .instagram-generated-preview { display: inline-flex; align-items: center; gap: 0.5rem; color: #ff8bb2; font-size: 0.72rem; text-decoration: none; }
 .instagram-generated-preview img { width: 4rem; height: 4rem; border: 1px solid var(--border); border-radius: 0.5rem; object-fit: cover; }
 .instagram-schedule-help { color: var(--muted); font-size: 0.7rem; line-height: 1.5; }
+.instagram-step-label { display: block; margin-bottom: 0.25rem; color: #ff9ab9; font-size: 0.6rem; font-weight: 850; letter-spacing: 0.14em; }
+.instagram-field input[type="date"] { color-scheme: dark; font-weight: 800; font-variant-numeric: tabular-nums; backdrop-filter: blur(16px); }
+.instagram-time-picker { position: relative; }
+.instagram-time-trigger { display: grid; width: 100%; min-height: 3.25rem; gap: 0.15rem; padding: 0.55rem 0.75rem; border: 1px solid var(--border); border-radius: 0.7rem; background: rgba(11, 15, 26, 0.64); color: var(--text); text-align: left; cursor: pointer; backdrop-filter: blur(18px); }
+.instagram-time-trigger strong { font-size: 1rem; font-weight: 850; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.instagram-time-trigger span { color: var(--muted); font-size: 0.66rem; font-weight: 600; }
+.instagram-time-trigger:focus-visible, .instagram-time-options button:focus-visible, .instagram-time-done:focus-visible { outline: 2px solid #ff9ab9; outline-offset: 2px; }
+.instagram-time-trigger:disabled { cursor: not-allowed; opacity: 0.58; }
+.instagram-time-popover { position: absolute; z-index: 30; top: calc(100% + 0.45rem); inset-inline: 0; display: grid; max-height: min(24rem, calc(100dvh - 2rem)); gap: 0.7rem; overflow: auto; padding: 0.8rem; border: 1px solid rgba(255, 154, 185, 0.42); border-radius: 0.9rem; background: rgba(20, 23, 32, 0.9); box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5); color: var(--text); backdrop-filter: blur(24px) saturate(1.25); }
+.instagram-time-columns { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr) minmax(0, 0.8fr); gap: 0.5rem; }
+.instagram-time-column { display: grid; min-width: 0; gap: 0.4rem; }
+.instagram-time-column > span { color: var(--muted); font-size: 0.56rem; font-weight: 850; letter-spacing: 0.08em; white-space: nowrap; }
+.instagram-time-options { display: grid; max-height: 12rem; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.2rem; overflow: auto; overscroll-behavior: contain; scrollbar-color: rgba(255, 154, 185, 0.45) transparent; }
+.instagram-time-column[data-kind="period"] .instagram-time-options { grid-template-columns: 1fr; }
+.instagram-time-options button { min-width: 0; min-height: 1.8rem; padding: 0.2rem; border: 1px solid transparent; border-radius: 0.4rem; background: rgba(255, 255, 255, 0.055); color: var(--text); font-size: 0.72rem; font-weight: 800; font-variant-numeric: tabular-nums; cursor: pointer; }
+.instagram-time-options button:hover { border-color: rgba(255, 154, 185, 0.42); background: rgba(255, 154, 185, 0.12); }
+.instagram-time-options button[aria-pressed="true"] { border-color: rgba(255, 154, 185, 0.75); background: linear-gradient(135deg, rgba(255, 186, 98, 0.25), rgba(226, 91, 151, 0.32)); color: #fff; }
+.instagram-time-done { justify-self: end; min-height: 2rem; padding: 0.35rem 0.8rem; border: 1px solid rgba(255, 154, 185, 0.45); border-radius: 0.5rem; background: rgba(255, 154, 185, 0.13); color: var(--text); font-size: 0.72rem; font-weight: 800; cursor: pointer; }
 .instagram-preview-grid { display: grid; grid-template-columns: minmax(150px, 0.7fr) minmax(0, 1.3fr); gap: 0.85rem; margin-top: 1rem; }
 .instagram-image-preview { min-height: 180px; overflow: hidden; border: 1px solid var(--border); border-radius: 0.75rem; background: rgba(0, 0, 0, 0.25); }
 .instagram-image-preview a { display: flex; min-height: 180px; align-items: center; justify-content: center; gap: 0.55rem; padding: 1rem; color: #ff8bb2; font-size: 0.8rem; text-align: center; text-decoration: none; }
