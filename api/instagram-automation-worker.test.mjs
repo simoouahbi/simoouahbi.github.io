@@ -49,6 +49,7 @@ function createEnvironment(overrides = {}) {
     INSTAGRAM_CONFIG_ID: 'test-unified-login-config',
     INSTAGRAM_ENCRYPTION_KEY: encryptionKey,
     INSTAGRAM_GRAPH_API_VERSION: 'v27.0',
+    PUBLIC_WORKER_ORIGIN: 'https://worker.example',
     INSTAGRAM_STORE: {
       idFromName: (name) => name,
       get: () => ({ fetch: (request) => new InstagramAutomationStore(ctx, env).fetch(request) }),
@@ -446,7 +447,7 @@ test('OAuth token failures log Meta error identifiers without credentials or mes
   }
 });
 
-test('settings endpoints require a session and daily schedules need multiple HTTPS images', async () => {
+test('settings endpoints require a session and manual post schedules require an image per slot', async () => {
   const { env, ctx } = createEnvironment();
   const unauthorized = await worker.fetch(
     apiRequest('/api/instagram/status', { token: null }),
@@ -474,7 +475,7 @@ test('settings endpoints require a session and daily schedules need multiple HTT
   );
   assert.equal(invalidTime.status, 400);
 
-  const insufficientImages = await worker.fetch(
+  const missingPostImage = await worker.fetch(
     apiRequest('/api/instagram/settings', {
       method: 'PUT',
       body: {
@@ -482,12 +483,13 @@ test('settings endpoints require a session and daily schedules need multiple HTT
         time: '09:00',
         prompt: 'Write a useful caption.',
         enabled: true,
+        dailyImageGeneration: false,
       },
     }),
     env,
   );
-  assert.equal(insufficientImages.status, 400);
-  assert.match((await insufficientImages.json()).error, /at least two image URLs/);
+  assert.equal(missingPostImage.status, 400);
+  assert.match((await missingPostImage.json()).error, /Assign a different public image/);
 
   const unsafeImage = await worker.fetch(
     apiRequest('/api/instagram/settings', {
@@ -563,6 +565,159 @@ test('settings endpoints require a session and daily schedules need multiple HTT
     '18:00',
     '21:00',
   ]);
+});
+
+test('settings save ten distinct scheduled posts with individual images and captions', async () => {
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const schedulePosts = Array.from({ length: 10 }, (_, index) => ({
+    id: `post-${index + 1}`,
+    time: `${String(index + 9).padStart(2, '0')}:00`,
+    imageUrl: `https://images.example/post-${index + 1}.jpg`,
+    caption: `Caption ${index + 1}`,
+    imagePrompt: `Image instructions ${index + 1}`,
+  }));
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/settings', {
+      method: 'PUT',
+      body: {
+        imageUrls: schedulePosts.map(({ imageUrl }) => imageUrl),
+        schedulePosts,
+        prompt: 'Write a useful caption.',
+        enabled: true,
+        dailyImageGeneration: false,
+      },
+    }),
+    env,
+  );
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  assert.equal(saved.schedulePosts.length, 10);
+  assert.equal(new Set(saved.schedulePosts.map(({ id }) => id)).size, 10);
+  assert.equal(new Set(saved.schedulePosts.map(({ time }) => time)).size, 10);
+  assert.equal(new Set(saved.schedulePosts.map(({ imageUrl }) => imageUrl)).size, 10);
+  assert.deepEqual(
+    saved.schedulePosts.map(({ caption }) => caption),
+    schedulePosts.map(({ caption }) => caption),
+  );
+  const persisted = await worker.fetch(apiRequest('/api/instagram/status'), env);
+  assert.deepEqual((await persisted.json()).schedulePosts, saved.schedulePosts);
+});
+
+test('removing an image immediately persists its removal and clears its assigned post', async () => {
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+    imageUrls: ['https://images.example/keep.jpg', 'https://images.example/remove.jpg'],
+    schedulePosts: [
+      {
+        id: 'keep',
+        time: '09:00',
+        imageUrl: 'https://images.example/keep.jpg',
+        caption: '',
+        imagePrompt: 'A hardware render.',
+      },
+      {
+        id: 'remove',
+        time: '10:00',
+        imageUrl: 'https://images.example/remove.jpg',
+        caption: '',
+        imagePrompt: 'A mascot render.',
+      },
+    ],
+  });
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/media', {
+      method: 'DELETE',
+      body: { imageUrl: 'https://images.example/remove.jpg' },
+    }),
+    env,
+  );
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  assert.deepEqual(saved.imageUrls, ['https://images.example/keep.jpg']);
+  assert.equal(saved.schedulePosts[1].imageUrl, '');
+  assert.deepEqual(
+    (await worker.fetch(apiRequest('/api/instagram/status'), env).then((result) => result.json()))
+      .imageUrls,
+    ['https://images.example/keep.jpg'],
+  );
+});
+
+test('daily image generation creates one FLUX.2 Klein 9B JPEG per post once per local day', async () => {
+  const generatedBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0x01, 0xd9]);
+  const { env, ctx } = createEnvironment();
+  await grantOwnerSession(ctx);
+  await ctx.storage.put('instagram-settings:42', {
+    ...(await new InstagramAutomationStore(ctx, env).readSettings('42')),
+    connected: true,
+    username: 'instagram-owner',
+    instagramUserId: '42',
+  });
+  const imageCalls = [];
+  env.AI = {
+    run: async (model, input) => {
+      const form = await new Response(input.multipart.body, {
+        headers: { 'Content-Type': input.multipart.contentType },
+      }).formData();
+      imageCalls.push({
+        model,
+        prompt: form.get('prompt'),
+        width: form.get('width'),
+        height: form.get('height'),
+      });
+      return { image: Buffer.from(generatedBytes).toString('base64') };
+    },
+  };
+  const store = new InstagramAutomationStore(ctx, env);
+
+  const response = await worker.fetch(
+    apiRequest('/api/instagram/generate-images', { method: 'POST', body: {} }),
+    env,
+  );
+  assert.equal(response.status, 200);
+  const settings = await response.json();
+  assert.equal(imageCalls.length, 10);
+  assert.ok(
+    imageCalls.every(
+      ({ model, width, height }) =>
+        model === '@cf/black-forest-labs/flux-2-klein-9b' &&
+        width === '1024' &&
+        height === '1024',
+    ),
+  );
+  assert.equal(settings.generatedImages.length, 10);
+  assert.equal(new Set(settings.generatedImages.map(({ url }) => url)).size, 10);
+  assert.equal(settings.schedulePosts.length, 10);
+  assert.ok(settings.schedulePosts.every(({ imageUrl }) => imageUrl));
+  assert.equal(settings.generationStatus, 'generated');
+
+  const generatedResponse = await worker.fetch(
+    new Request(settings.generatedImages[0].url),
+    env,
+  );
+  assert.equal(generatedResponse.status, 200);
+  assert.equal(generatedResponse.headers.get('Content-Type'), 'image/jpeg');
+  assert.deepEqual(
+    new Uint8Array(await generatedResponse.arrayBuffer()),
+    generatedBytes,
+  );
+
+  const sameDay = await store.generateDailyImages(
+    '42',
+    await store.readSettings('42'),
+    new Date(),
+  );
+  assert.equal(sameDay.lastGenerationDate, settings.lastGenerationDate);
+  assert.equal(imageCalls.length, 10);
 });
 
 test('JPEG uploads require an Instagram session and are served from unguessable public URLs', async () => {
@@ -668,7 +823,7 @@ test('image uploads are capped at ten per connected Instagram account', async ()
   assert.equal(overLimit.status, 400);
 });
 
-test('daily scheduler publishes once at each configured time and avoids duplicate attempts', async () => {
+test('daily scheduler publishes each of ten assigned images and captions once at its own time', async () => {
   const { env, ctx } = createEnvironment({
     AI: { run: async () => ({ response: 'A scheduled caption.' }) },
   });
@@ -680,6 +835,25 @@ test('daily scheduler publishes once at each configured time and avoids duplicat
     cipher.getAuthTag(),
   ]);
   const store = new InstagramAutomationStore(ctx, env);
+  const postTimes = [
+    '09:00',
+    '10:00',
+    '11:00',
+    '12:00',
+    '13:00',
+    '14:00',
+    '15:00',
+    '16:00',
+    '17:00',
+    '18:00',
+  ];
+  const schedulePosts = postTimes.map((time, index) => ({
+    id: `post-${index + 1}`,
+    time,
+    imageUrl: `https://images.example/post-${index + 1}.jpg`,
+    caption: `Caption for post ${index + 1}.`,
+    imagePrompt: `Image prompt for post ${index + 1}.`,
+  }));
   const settings = {
     ...(await store.readSettings('42')),
     connected: true,
@@ -687,14 +861,17 @@ test('daily scheduler publishes once at each configured time and avoids duplicat
     authProvider: 'unified_login',
     accessTokenEncrypted: `${iv.toString('base64')}.${encryptedToken.toString('base64')}`,
     tokenExpiresAt: Date.now() + 60_000,
-    imageUrls: ['https://images.example/one.jpg', 'https://images.example/two.jpg'],
-    scheduleTimes: ['09:00', '12:00'],
+    imageUrls: schedulePosts.map(({ imageUrl }) => imageUrl),
+    schedulePosts,
+    dailyImageGeneration: false,
+    scheduleTimes: postTimes,
     timeZone: 'UTC',
     enabled: true,
   };
   await store.saveSettings('42', settings);
   const originalFetch = globalThis.fetch;
   const publishedImages = [];
+  const publishedCaptions = [];
   let containerNumber = 0;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -704,6 +881,7 @@ test('daily scheduler publishes once at each configured time and avoids duplicat
     if (url.pathname.endsWith('/media') && init.method === 'POST') {
       const body = new URLSearchParams(String(init.body));
       publishedImages.push(body.get('image_url'));
+      publishedCaptions.push(body.get('caption'));
       containerNumber += 1;
       return Response.json({ id: `scheduled-container-${containerNumber}` });
     }
@@ -717,14 +895,22 @@ test('daily scheduler publishes once at each configured time and avoids duplicat
   };
 
   try {
-    const morning = new Date('2026-01-01T09:00:00.000Z');
-    const noon = new Date('2026-01-01T12:00:00.000Z');
-    await store.runScheduledForAccount('42', await store.readSettings('42'), morning);
-    await store.runScheduledForAccount('42', await store.readSettings('42'), morning);
-    await store.runScheduledForAccount('42', await store.readSettings('42'), noon);
-    assert.equal(publishedImages.length, 2);
-    assert.equal(new Set(publishedImages).size, 2);
-    assert.deepEqual((await store.readSettings('42')).lastAttemptTimes, ['09:00', '12:00']);
+    for (const time of postTimes) {
+      const scheduledAt = new Date(`2026-01-01T${time}:00.000Z`);
+      await store.runScheduledForAccount('42', await store.readSettings('42'), scheduledAt);
+      await store.runScheduledForAccount('42', await store.readSettings('42'), scheduledAt);
+    }
+    assert.equal(publishedImages.length, 10);
+    assert.deepEqual(publishedImages, schedulePosts.map(({ imageUrl }) => imageUrl));
+    assert.deepEqual(
+      publishedCaptions,
+      schedulePosts.map(({ caption }) => caption),
+    );
+    assert.deepEqual((await store.readSettings('42')).lastAttemptTimes, postTimes);
+    assert.deepEqual(
+      (await store.readSettings('42')).lastAttemptPostIds,
+      schedulePosts.map(({ id }) => id),
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

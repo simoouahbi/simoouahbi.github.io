@@ -25,6 +25,12 @@ type Settings = {
   imageUrls: string[];
   time: string;
   scheduleTimes: string[];
+  schedulePosts: ScheduledPost[];
+  dailyImageGeneration: boolean;
+  lastGenerationDate: string | null;
+  generationStatus: string;
+  generationMessage: string | null;
+  generatedImages: Array<{ postId: string; url: string }>;
   uploadedMediaCount: number;
   timeZone: string;
   prompt: string;
@@ -33,6 +39,14 @@ type Settings = {
   lastStatus: string;
   lastMessage: string | null;
   lastMediaId: string | null;
+};
+
+type ScheduledPost = {
+  id: string;
+  time: string;
+  imageUrl: string;
+  caption: string;
+  imagePrompt: string;
 };
 
 type Draft = { imageUrl: string; caption: string };
@@ -57,12 +71,50 @@ const DEFAULT_PROMPT = [
   'Do not claim to see image details that are not available in the URL.',
   'Avoid unsupported claims and excessive hashtags.',
 ].join(' ');
+const DEFAULT_POST_TIMES = [
+  '09:00',
+  '10:00',
+  '11:00',
+  '12:00',
+  '13:00',
+  '14:00',
+  '15:00',
+  '16:00',
+  '17:00',
+  '18:00',
+];
+const DEFAULT_IMAGE_PROMPTS = [
+  'A premium AI developer board with glowing cyan circuit traces on a deep navy studio background.',
+  'A friendly original 3D ecosystem mascot with expressive eyes, soft fur, and vivid cyan and lime accents.',
+  'A compact edge-AI computer rendered as a cinematic, high-end hardware product photo.',
+  'A miniature smart-home hub with elegant white surfaces and subtle cyan lighting.',
+  'A dramatic close-up of a modern computer chip with luminous blue and green circuitry.',
+  'A polished IoT gateway with antennae, realistic materials, and soft neon rim lighting.',
+  'A playful 3D robot assistant in a clean futuristic studio, with bright blue and lime details.',
+  'A secure cloud server appliance with cinematic lighting and a dark navy background.',
+  'A vibrant maker education kit with a small circuit board and colorful components.',
+  'A futuristic technology marketplace scene featuring several original miniature AI devices.',
+];
+const createDefaultSchedulePosts = (): ScheduledPost[] =>
+  DEFAULT_POST_TIMES.map((time, index) => ({
+    id: `post-${index + 1}`,
+    time,
+    imageUrl: '',
+    caption: '',
+    imagePrompt: DEFAULT_IMAGE_PROMPTS[index],
+  }));
 const EMPTY_SETTINGS: Settings = {
   connected: false,
   username: null,
   imageUrls: [],
   time: '09:00',
-  scheduleTimes: ['09:00'],
+  scheduleTimes: DEFAULT_POST_TIMES,
+  schedulePosts: createDefaultSchedulePosts(),
+  dailyImageGeneration: true,
+  lastGenerationDate: null,
+  generationStatus: 'not_generated',
+  generationMessage: null,
+  generatedImages: [],
   uploadedMediaCount: 0,
   timeZone: 'Africa/Casablanca',
   prompt: DEFAULT_PROMPT,
@@ -119,11 +171,18 @@ export default function InstagramAutomationPage() {
     setError('');
     try {
       const current = await apiRequest<Settings>('/api/instagram/status', token);
-      const scheduleTimes =
-        Array.isArray(current.scheduleTimes) && current.scheduleTimes.length
-          ? current.scheduleTimes
-          : [current.time];
-      setSettings({ ...current, scheduleTimes, time: scheduleTimes[0] });
+      const schedulePosts = Array.isArray(current.schedulePosts)
+        ? current.schedulePosts
+        : [];
+      const scheduleTimes = schedulePosts.map(({ time }) => time);
+      setSettings({
+        ...current,
+        schedulePosts,
+        scheduleTimes,
+        time: scheduleTimes[0] ?? current.time,
+        dailyImageGeneration: current.dailyImageGeneration !== false,
+        generatedImages: current.generatedImages ?? [],
+      });
       setImageUrlsText(current.imageUrls.join('\n'));
       setSelectedImageUrl((selected) => selected || current.imageUrls[0] || '');
       setLoaded(true);
@@ -196,11 +255,13 @@ export default function InstagramAutomationPage() {
         method: 'PUT',
         body: {
           imageUrls,
-          time: settings.scheduleTimes[0],
-          scheduleTimes: settings.scheduleTimes,
+          time: settings.schedulePosts[0]?.time ?? settings.time,
+          scheduleTimes: settings.schedulePosts.map(({ time }) => time),
+          schedulePosts: settings.schedulePosts,
           timeZone: settings.timeZone,
           prompt: settings.prompt,
           enabled: settings.enabled,
+          dailyImageGeneration: settings.dailyImageGeneration,
         },
       });
       setSettings(saved);
@@ -318,9 +379,9 @@ export default function InstagramAutomationPage() {
     }
   }
 
-  function addScheduleTime() {
-    if (settings.scheduleTimes.length >= 10) return;
-    const usedTimes = new Set(settings.scheduleTimes);
+  function addSchedulePost() {
+    if (settings.schedulePosts.length >= 10) return;
+    const usedTimes = new Set(settings.schedulePosts.map(({ time }) => time));
     let nextTime = '';
     for (let offset = 0; offset < 24 * 60; offset += 15) {
       const minutes = (12 * 60 + offset) % (24 * 60);
@@ -331,33 +392,113 @@ export default function InstagramAutomationPage() {
       }
     }
     if (!nextTime) return;
-    const scheduleTimes = [...settings.scheduleTimes, nextTime].sort();
-    setSettings({ ...settings, scheduleTimes, time: scheduleTimes[0] });
+    const index = settings.schedulePosts.length;
+    const schedulePosts = [
+      ...settings.schedulePosts,
+      {
+        id: `post-${crypto.randomUUID()}`,
+        time: nextTime,
+        imageUrl: '',
+        caption: '',
+        imagePrompt: DEFAULT_IMAGE_PROMPTS[index % DEFAULT_IMAGE_PROMPTS.length],
+      },
+    ].sort((first, second) => first.time.localeCompare(second.time));
+    setSettings({
+      ...settings,
+      schedulePosts,
+      scheduleTimes: schedulePosts.map(({ time }) => time),
+      time: schedulePosts[0].time,
+    });
   }
 
-  function updateScheduleTime(index: number, time: string) {
-    const scheduleTimes = settings.scheduleTimes.map((value, itemIndex) =>
-      itemIndex === index ? time : value,
+  function updateScheduledPost(index: number, update: Partial<ScheduledPost>) {
+    const schedulePosts = settings.schedulePosts.map((post, itemIndex) =>
+      itemIndex === index ? { ...post, ...update } : post,
     );
-    setSettings({ ...settings, scheduleTimes, time: [...scheduleTimes].sort()[0] });
+    setSettings({
+      ...settings,
+      schedulePosts,
+      scheduleTimes: schedulePosts.map(({ time }) => time),
+      time: [...schedulePosts].sort((first, second) => first.time.localeCompare(second.time))[0]
+        .time,
+    });
   }
 
-  function removeScheduleTime(index: number) {
-    if (settings.scheduleTimes.length <= 1) return;
-    const scheduleTimes = settings.scheduleTimes.filter((_, itemIndex) => itemIndex !== index);
-    setSettings({ ...settings, scheduleTimes, time: [...scheduleTimes].sort()[0] });
+  function removeSchedulePost(index: number) {
+    if (settings.schedulePosts.length <= 1) return;
+    const schedulePosts = settings.schedulePosts.filter((_, itemIndex) => itemIndex !== index);
+    setSettings({
+      ...settings,
+      schedulePosts,
+      scheduleTimes: schedulePosts.map(({ time }) => time),
+      time: [...schedulePosts].sort((first, second) => first.time.localeCompare(second.time))[0]
+        .time,
+    });
   }
 
-  function removeImageUrl(index: number) {
+  async function removeImageUrl(index: number) {
     const imageUrls = imageUrlsText
       .split(/\r?\n/)
       .map((value) => value.trim())
       .filter(Boolean);
     const removedUrl = imageUrls[index];
     const nextUrls = imageUrls.filter((_, itemIndex) => itemIndex !== index);
-    setImageUrlsText(nextUrls.join('\n'));
-    if (selectedImageUrl === removedUrl) setSelectedImageUrl(nextUrls[0] ?? '');
-    setDraft(null);
+    if (!removedUrl) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (settings.imageUrls.includes(removedUrl)) {
+        const saved = await apiRequest<Settings>('/api/instagram/media', sessionToken, {
+          method: 'DELETE',
+          body: { imageUrl: removedUrl },
+        });
+        setSettings((current) => ({
+          ...current,
+          imageUrls: saved.imageUrls,
+          schedulePosts: current.schedulePosts.map((post) =>
+            post.imageUrl === removedUrl ? { ...post, imageUrl: '' } : post,
+          ),
+          uploadedMediaCount: saved.uploadedMediaCount,
+          generatedImages: saved.generatedImages,
+        }));
+      }
+      setImageUrlsText(nextUrls.join('\n'));
+      if (selectedImageUrl === removedUrl) setSelectedImageUrl(nextUrls[0] ?? '');
+      setDraft(null);
+      setNotice('Image removed from the saved library. It will stay removed after refresh.');
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : 'Unable to remove the saved image.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function generateDailyImages() {
+    if (!window.confirm('Generate today’s FLUX.2 Klein 9B images? This uses Cloudflare Workers AI.'))
+      return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const saved = await apiRequest<Settings>('/api/instagram/generate-images', sessionToken, {
+        method: 'POST',
+        body: {},
+      });
+      setSettings(saved);
+      setNotice(saved.generationMessage ?? 'Today’s images are ready.');
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Unable to generate today’s FLUX images.',
+      );
+      void loadSettings(sessionToken);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function generatePreview() {
@@ -620,7 +761,8 @@ export default function InstagramAutomationPage() {
           <p className="instagram-media-note">
             <Upload size={15} /> Selected JPEGs are hosted by the Instagram Worker at public,
             unguessable URLs so Meta can fetch them. Only upload images you want publicly viewable.
-            Each JPEG may be up to 7 MB; removing one from the library and saving deletes its hosted copy.
+            Each JPEG may be up to 7 MB. Removing a saved image deletes it immediately and clears
+            that image from any assigned post.
           </p>
           {imageUrlEntries.length > 0 && (
             <ul className="instagram-image-list" aria-label="Images in the library">
@@ -669,7 +811,10 @@ export default function InstagramAutomationPage() {
               ))}
             </select>
           </label>
-          <p className="instagram-media-note">Daily schedules need at least two image URLs.</p>
+          <p className="instagram-media-note">
+            Unsaved URL edits are saved with studio settings. Use the trash button to permanently
+            remove a saved URL now.
+          </p>
         </section>
       </div>
 
@@ -679,8 +824,8 @@ export default function InstagramAutomationPage() {
             <Sparkles size={18} />
           </div>
           <div>
-            <h2>Caption agent &amp; schedule</h2>
-            <p>AI drafts captions for review; automatic posts are off until you enable them.</p>
+            <h2>Daily post studio</h2>
+            <p>Give each post its own image, caption, and time. Automatic Instagram publishing stays off until enabled.</p>
           </div>
         </div>
         <form className="instagram-settings-form" onSubmit={saveSettings}>
@@ -698,45 +843,43 @@ export default function InstagramAutomationPage() {
               want.
             </small>
           </label>
+          <label className="instagram-toggle instagram-auto-toggle">
+            <input
+              type="checkbox"
+              checked={settings.dailyImageGeneration}
+              onChange={(event) =>
+                setSettings({ ...settings, dailyImageGeneration: event.target.checked })
+              }
+              disabled={!canManage}
+            />
+            <span>
+              <strong>Generate fresh daily images with FLUX.2 Klein 9B</strong>
+              <small>
+                Generates one new image per post slot each day for this connected account. Current
+                Cloudflare list pricing is about $0.015 per 1024×1024 image (about $0.15 for 10);
+                actual usage may vary.
+              </small>
+            </span>
+          </label>
+          <div className="instagram-action-row instagram-generation-row">
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => void generateDailyImages()}
+              disabled={!canManage || busy || !settings.connected || !settings.dailyImageGeneration}
+            >
+              {busy ? <LoaderCircle className="spin" size={16} /> : <Sparkles size={16} />}
+              Generate today’s images now
+            </button>
+            <span className="instagram-image-count">
+              {settings.generationStatus.replaceAll('_', ' ')}
+              {settings.lastGenerationDate ? ` · ${settings.lastGenerationDate}` : ''}
+            </span>
+          </div>
+          {settings.generationMessage && (
+            <p className="instagram-media-note">{settings.generationMessage}</p>
+          )}
           <div className="instagram-schedule-row">
-            <div className="instagram-field">
-              <span>Post times · {settings.scheduleTimes.length}/10 per day</span>
-              <div className="instagram-schedule-times">
-                {settings.scheduleTimes.map((time, index) => (
-                  <div className="instagram-schedule-time" key={`schedule-time-${index}`}>
-                    <label className="visually-hidden" htmlFor={`instagram-time-${index}`}>
-                      Post {index + 1} time
-                    </label>
-                    <input
-                      id={`instagram-time-${index}`}
-                      type="time"
-                      step={900}
-                      value={time}
-                      onChange={(event) => updateScheduleTime(index, event.target.value)}
-                      disabled={!canManage}
-                    />
-                    <button
-                      className="instagram-image-remove"
-                      type="button"
-                      onClick={() => removeScheduleTime(index)}
-                      disabled={!canManage || settings.scheduleTimes.length <= 1}
-                      aria-label={`Remove post time ${index + 1}`}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <button
-                className="secondary-button instagram-add-time"
-                type="button"
-                onClick={addScheduleTime}
-                disabled={!canManage || settings.scheduleTimes.length >= 10}
-              >
-                <Plus size={15} /> Add post time
-              </button>
-              <small>Choose up to 10 times. The Worker checks every 15 minutes.</small>
-            </div>
             <label className="instagram-field">
               <span>Time zone</span>
               <input
@@ -747,7 +890,121 @@ export default function InstagramAutomationPage() {
               />
               <small>Use an IANA zone, for example Africa/Casablanca.</small>
             </label>
+            <label className="instagram-field">
+              <span>Number of daily posts · {settings.schedulePosts.length}/10</span>
+              <small>
+                Each post has its own image and time. Daily generation creates one FLUX image for
+                each row.
+              </small>
+            </label>
           </div>
+          <div className="instagram-post-list">
+            {settings.schedulePosts.map((post, index) => {
+              const generated = settings.generatedImages.find((image) => image.postId === post.id);
+              const selectedImage = post.imageUrl || generated?.url || '';
+              return (
+                <article className="instagram-post-card" key={post.id}>
+                  <div className="instagram-post-heading">
+                    <strong>Post {index + 1}</strong>
+                    <button
+                      className="instagram-image-remove"
+                      type="button"
+                      onClick={() => removeSchedulePost(index)}
+                      disabled={!canManage || settings.schedulePosts.length <= 1}
+                      aria-label={`Remove post ${index + 1}`}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <label className="instagram-field">
+                    <span>Publish time</span>
+                    <input
+                      type="time"
+                      step={900}
+                      value={post.time}
+                      onChange={(event) =>
+                        updateScheduledPost(index, { time: event.target.value })
+                      }
+                      disabled={!canManage}
+                    />
+                  </label>
+                  <label className="instagram-field">
+                    <span>Image for this post</span>
+                    <select
+                      value={selectedImage}
+                      onChange={(event) =>
+                        updateScheduledPost(index, { imageUrl: event.target.value })
+                      }
+                      disabled={!canManage || settings.dailyImageGeneration}
+                    >
+                      <option value="">
+                        {settings.dailyImageGeneration
+                          ? generated
+                            ? 'Today’s FLUX image'
+                            : 'Generated image will appear here'
+                          : 'Choose an image'}
+                      </option>
+                      {imageUrlEntries.map((url, imageIndex) => (
+                        <option key={url} value={url}>
+                          Library image {imageIndex + 1} · {url}
+                        </option>
+                      ))}
+                      {generated && (
+                        <option value={generated.url}>Today’s generated FLUX image</option>
+                      )}
+                    </select>
+                    {generated && (
+                      <a
+                        className="instagram-generated-preview"
+                        href={generated.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <img src={generated.url} alt={`Generated image for post ${index + 1}`} />
+                        <span>Open generated image</span>
+                      </a>
+                    )}
+                  </label>
+                  <label className="instagram-field">
+                    <span>Image-generation instructions</span>
+                    <textarea
+                      rows={2}
+                      maxLength={2048}
+                      value={post.imagePrompt}
+                      onChange={(event) =>
+                        updateScheduledPost(index, { imagePrompt: event.target.value })
+                      }
+                      disabled={!canManage}
+                    />
+                  </label>
+                  <label className="instagram-field">
+                    <span>Caption for this post · optional</span>
+                    <textarea
+                      rows={2}
+                      maxLength={2200}
+                      value={post.caption}
+                      onChange={(event) =>
+                        updateScheduledPost(index, { caption: event.target.value })
+                      }
+                      placeholder="Leave blank to generate a caption from the agent instructions."
+                      disabled={!canManage}
+                    />
+                  </label>
+                </article>
+              );
+            })}
+          </div>
+          <button
+            className="secondary-button instagram-add-time"
+            type="button"
+            onClick={addSchedulePost}
+            disabled={!canManage || settings.schedulePosts.length >= 10}
+          >
+            <Plus size={15} /> Add post slot
+          </button>
+          <small className="instagram-schedule-help">
+            Choose unique times on 15-minute boundaries. The Worker checks every 15 minutes.
+          </small>
           <label className="instagram-toggle instagram-auto-toggle">
             <input
               type="checkbox"
@@ -758,8 +1015,8 @@ export default function InstagramAutomationPage() {
             <span>
               <strong>Automatically publish at the scheduled times</strong>
               <small>
-                Requires a connected Business/Creator account and at least two public image URLs.
-                Each scheduled time can publish one post.
+                Requires a connected Business/Creator account. Each saved post publishes only its
+                assigned image and caption at its own time.
               </small>
             </span>
           </label>
