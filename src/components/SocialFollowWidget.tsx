@@ -365,7 +365,7 @@ function SocialFollowWidgetContent() {
           )}
         </div>
       )}
-      <a className="social-follow-directory-link secondary-button" href="trusted-friends.html">
+      <a className="social-follow-directory-link secondary-button" href="/trusted-friends.html">
         Display more: trusted friends and social sites
       </a>
     </section>

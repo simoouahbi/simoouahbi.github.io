@@ -683,3 +683,10 @@ a { color: inherit; }
 @media (max-height: 700px) {
   .instagram-automation-page > section { height: auto; min-height: 0; }
 }
+section#languages.content-section.language-showcase,
+.listen-card,
+.source-section,
+.timeline-video-card,
+section#ecosystem.content-section.intro-section {
+  display: none !important;
+}
