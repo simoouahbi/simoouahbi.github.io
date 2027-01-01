@@ -690,3 +690,9 @@ section#languages.content-section.language-showcase,
 section#ecosystem.content-section.intro-section {
   display: none !important;
 }
+section.content-section.timeline-video-section,
+section.content-section.listen-section,
+div.section-heading,
+section#little-world.content-section.intro-section {
+  display: none !important;
+}
