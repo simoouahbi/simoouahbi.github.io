@@ -33,3 +33,11 @@ Access API use its audio picker; other browsers keep the standard file picker.
 Push notifications need a backend and are not enabled yet.
 
 <!-- Account verification: simoouahbi -->
+
+
+
+
+
+FIXED: The `README.md` file in `.submodule/simoouahbi.github.io` is a static file that is part of the portfolio template. It provides information about the portfolio, GitHub contribution activity, development instructions, and offline use. The file does not contain any dynamic content or scripts that would require execution.
+
+ECOSYSTEM recommends learning all languages and starters.
